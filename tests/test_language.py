@@ -298,6 +298,83 @@ class LanguageTests(unittest.TestCase):
                     json.loads(result.stdout), json.loads(expected.read_text())
                 )
 
+    def test_cli_help_and_required_script(self):
+        for flag in ("-h", "--help"):
+            with self.subTest(flag=flag):
+                result = subprocess.run(
+                    [BINARY, flag], text=True, capture_output=True, timeout=10
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                for option in ("script", "--input", "--output", "--pretty"):
+                    self.assertIn(option, result.stdout)
+        result = subprocess.run([BINARY], text=True, capture_output=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("script", result.stderr)
+        self.assertEqual(result.stdout, "")
+        result = self.invoke('output("must not execute");', args=["--help"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("must not execute", result.stdout)
+
+    def test_cli_option_order_and_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "script with spaces.gen"
+            payload = root / "input with spaces.json"
+            output = root / "output with spaces.json"
+            script.write_text("output(input);", encoding="utf-8")
+            payload.write_text('{"value": 42}', encoding="utf-8")
+            for args in (
+                ["-p", "-i", str(payload), "-o", str(output), str(script)],
+                ["--input=" + str(payload), str(script), "--output=" + str(output)],
+                [str(script), "-i", str(payload), "-o", str(output)],
+            ):
+                with self.subTest(args=args):
+                    if output.exists():
+                        output.unlink()
+                    result = subprocess.run(
+                        [BINARY, *args], text=True, capture_output=True, timeout=10
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(output.read_text()), [{"value": 42}])
+
+            dash_script = root / "-script.gen"
+            dash_script.write_text("output(input);", encoding="utf-8")
+            result = subprocess.run(
+                [BINARY, "--input", "-", "--", dash_script.name],
+                cwd=root, input='{"stdin": true}', text=True,
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), [{"stdin": True}])
+
+    def test_cli_rejects_invalid_arguments_before_execution(self):
+        for args in (
+            ["--unknown"], ["extra.gen"], ["--input"], ["--output"],
+            ["--input="], ["--output="], ["-i", ""], ["-o", ""],
+            ["--input", "--pretty"], ["--output", "--pretty"],
+            ["-i", "-p"], ["-o", "-p"],
+        ):
+            with self.subTest(args=args):
+                result = self.invoke('output("must not execute");', args=args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    def test_cli_preserves_file_error_codes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = subprocess.run(
+                [BINARY, str(root / "missing.gen")],
+                text=True, capture_output=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Cannot open", result.stderr)
+            result = self.invoke("output({});", args=["-o", str(root / "missing" / "out.json")])
+            self.assertEqual(result.returncode, 3)
+            self.assertIn("Cannot write", result.stderr)
+            self.assertEqual(result.stdout, "")
+
 
 if __name__ == "__main__":
     unittest.main()

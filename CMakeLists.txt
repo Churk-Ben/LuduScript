@@ -34,6 +34,12 @@ file(GLOB_RECURSE HEADERS
 # 创建可执行文件
 add_executable(luduscript ${SOURCES} ${HEADERS})
 
+# Pinned, vendored CLI11: configuration and builds work offline.
+add_library(cli11 INTERFACE)
+add_library(CLI11::CLI11 ALIAS cli11)
+target_include_directories(cli11 SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/CLI11)
+target_link_libraries(luduscript PRIVATE CLI11::CLI11)
+
 # 包含目录
 target_include_directories(luduscript PRIVATE
     ${CMAKE_SOURCE_DIR}/include  # 你的 parser.h 所在目录
@@ -56,6 +62,10 @@ install(TARGETS luduscript
     RUNTIME DESTINATION bin
     LIBRARY DESTINATION lib
     ARCHIVE DESTINATION lib
+)
+
+install(FILES third_party/CLI11/LICENSE
+    DESTINATION share/licenses/luduscript/CLI11
 )
 
 # 安装头文件

@@ -66,7 +66,16 @@ make -j$(nproc)
 
 # JSON 输入、样板类和显式输出（Debug 构建使用 luduscript_d）
 ./bin/luduscript examples/in/json_io.gen --input examples/data/cards.json --pretty
+
+# 查看命令行帮助；选项也可以放在脚本路径之前
+./bin/luduscript --help
+./bin/luduscript --pretty --input examples/data/cards.json examples/in/json_io.gen
 ```
+
+命令行参数由 CLI11 解析，支持 `-h/--help`、长短选项和 `--input=文件名` / `--output=文件名`。
+以 `-` 开头的脚本文件名可放在 `--` 后面，例如 `luduscript -- -script.gen`。
+输入输出文件名若以 `--` 开头或与选项同名，请加 `./` 前缀，例如 `--output ./--pretty`。
+缺失必填参数、空文件路径和未知选项会报错。CLI11 固定版本随源码放在 `third_party/CLI11`，构建时无需下载依赖。
 
 ## 语法示例
 
@@ -95,7 +104,8 @@ output { str(status) { "ok" } }
 ```text
 LuduScript/
 ├── src/                   # 源代码文件
-│   ├── main.cpp          # 主程序入口
+│   ├── main.cpp          # CLI11 命令行入口
+│   ├── runner.cpp        # 文件读写与解释执行
 │   ├── lexer.cpp         # 词法分析器
 │   ├── parser.cpp        # 语法分析器
 │   ├── parser_expr.cpp   # 表达式解析
@@ -105,6 +115,7 @@ LuduScript/
 │   └── ludus_legacy/     # 遗留代码
 │       └── LuduScript.cpp
 ├── include/              # 头文件
+│   ├── runner.h          # RunOptions 与执行入口
 │   ├── lexer.h
 │   ├── parser.h
 │   ├── interpreter.h
@@ -125,6 +136,7 @@ LuduScript/
 ├── docs/                # 文档
 │   └── syntax.md        # 语法规范文档
 ├── build/               # 构建文件（生成）
+├── third_party/CLI11/    # 固定版本的命令行解析库及许可证
 ├── CMakeLists.txt       # CMake构建配置
 ├── LICENSE              # 许可证文件
 ├── .gitignore           # Git忽略文件配置

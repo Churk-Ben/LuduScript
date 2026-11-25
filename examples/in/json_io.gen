@@ -1,0 +1,28 @@
+// External values override these defaults: --input examples/data/cards.json
+input {
+    num(count) { 2 }
+    str(prefix) { "Card" }
+    json(metadata) { {"tags": ["demo"], "note": null} }
+}
+
+// Only these fields, plus class/id, are exported.
+class("Card") { name; power; }
+
+for(i, count) {
+    obj("Card", i) {
+        num(base) { i * 10 }
+        num(scratch) { base + 1 }
+        str(name) { prefix + "_" + i }
+        num(power) { scratch * 2 }
+        del(scratch);
+    }
+}
+
+// JSON expression output, including nested input data.
+output({"generated": count, "metadata": metadata});
+
+// Declaration-block output: each declaration becomes a JSON field.
+output {
+    str(status) { "ok" }
+    num(total) { count }
+}

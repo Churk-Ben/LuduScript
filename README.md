@@ -63,14 +63,32 @@ make -j$(nproc)
 
 # 使用输出重定向保存结果
 ./bin/luduscript examples/in/poker.gen --output output/poker_cards.json
+
+# JSON 输入、样板类和显式输出（Debug 构建使用 luduscript_d）
+./bin/luduscript examples/in/json_io.gen --input examples/data/cards.json --pretty
 ```
 
 ## 语法示例
 
-> test
+```lud
+input { num(count) { 2 } }
+class("Card") { power; }
 
+for(i, count) {
+    obj("Card", i) {
+        num(temp) { i * 10 }
+        num(power) { temp + 1 }
+        del(temp);
+    }
+}
 
-见 [语法规范](docs/syntax.md)
+output({"generated": count});
+output { str(status) { "ok" } }
+```
+
+`del` 删除当前作用域的变量绑定或当前对象字段；`class` 指定对象导出的字段，保留 `class/id`。输入同时支持 `--input` JSON 文件、`input.xxx` 直接读取，以及 `input { ... }` 字段声明和默认值；输出支持 JSON 表达式和字段声明块。
+
+详细规则见 [语法规范](docs/syntax.md)，完整示例见 [json_io.gen](examples/in/json_io.gen)。
 
 ## 项目结构
 
@@ -119,12 +137,14 @@ LuduScript/
 
 #### 核心语言特性
 
-- **变量声明和赋值** - 支持 `num`、`str`、`bool` 类型的变量
+- **变量声明和赋值** - 支持 `num`、`str`、`bool`、`json` 类型的变量和 `del` 删除绑定
 - **对象创建** - 使用 `obj("类名", id)` 语法创建结构化对象
 - **控制流** - 支持 `if/else` 条件语句和 `for` 循环
 - **表达式计算** - 支持算术运算、逻辑运算和比较运算
 - **作用域管理** - 支持嵌套作用域和变量查找
 - **JSON输出** - 自动将对象序列化为JSON格式
+- **导出样板类** - 用 `class("类名") { 字段; }` 指定导出字段
+- **JSON输入输出** - 外部 JSON 输入、输入字段校验和默认值，以及显式 `output` 输出
 
 #### 数据类型
 
@@ -142,7 +162,6 @@ LuduScript/
 
 #### 内置函数（开发中）
 
-- `output(value)` - 输出值到结果
 - `print(value)` - 打印值到控制台  
 - `random(min, max)` - 生成指定范围内的随机数
 - `shuffle(array)` - 随机打乱数组
@@ -152,12 +171,23 @@ LuduScript/
 
 #### 高级特性（规划中）
 
-- **数组支持** - 原生数组类型和操作
+- **数组操作** - JSON 数组已支持字面量、读取和输出；修改操作待实现
 - **函数定义** - 用户自定义函数
 - **模块系统** - 代码模块化和导入
 - **错误处理** - 异常处理机制
 
 ## 开发
+
+### 运行测试
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+
+# 也可直接运行 CLI 集成测试（需要 Python 3）
+python3 tests/test_language.py build/bin/luduscript
+```
 
 ### 添加新功能
 

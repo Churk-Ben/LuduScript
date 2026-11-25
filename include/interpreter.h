@@ -24,18 +24,22 @@ struct Value
     {
         NUM,
         STR,
-        BOOL
-    } type;
+        BOOL,
+        JSON
+    } type = Type::JSON;
 
-    double nval;    // Numeric value (can represent both int and float)
-    bool isInteger; // Flag to indicate if the number should be treated as integer
+    double nval = 0; // Numeric value used by arithmetic
+    bool isInteger = false;
     std::string sval;
-    bool bval;
+    bool bval = false;
+    json jval = nullptr; // Also preserves exact JSON numbers during input/output
 
     static Value makeInt(ll i);
     static Value makeNum(double n);
     static Value makeStr(std::string s);
     static Value makeBool(bool b);
+    static Value fromJson(const json &value);
+    json toJson() const;
 
     std::string toStr() const;
     double toNum() const;
@@ -49,10 +53,16 @@ struct Env
 {
     // Variable stack
     std::vector<std::unordered_map<std::string, Value>> stack;
+    std::vector<std::unordered_set<std::string>> deleted;
     // Current object being built (if any)
     std::optional<json> current_object;
     // Set of declared object fields
     std::unordered_set<std::string> declared_fields;
+    std::unordered_set<std::string> deleted_fields;
+    size_t object_scope = 0;
+    bool object_metadata = false;
+    std::unordered_map<std::string, std::vector<std::string>> classes;
+    json input = json::object();
     // Output array
     json output = json::array();
 
@@ -60,6 +70,9 @@ struct Env
     void popScope();
     void setVar(const std::string &k, const Value &v);
     std::optional<Value> getVar(const std::string &k);
+    void assignVar(const std::string &k, const Value &v);
+    void deleteVar(const std::string &k);
+    bool wasDeleted(const std::string &k) const;
 };
 
 // Interpreter class
@@ -80,13 +93,15 @@ private:
     // Statement execution
     void execStmt(Stmt *s);
     void execBlock(const std::vector<StmtPtr> &body);
+    Value evalDecl(DeclStmt *decl);
+    json buildObject(const std::vector<StmtPtr> &body, json object, bool metadata = false);
 
     // Helper functions for return values
     Value execIfWithReturn(IfStmt *is);
     Value execBlockWithReturn(const std::vector<StmtPtr> &body);
 
 public:
-    Interpreter() = default;
+    explicit Interpreter(json input = json::object());
 
     void execute(Program *program);
     std::string getOutput(bool pretty = false) const;

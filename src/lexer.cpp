@@ -1,5 +1,6 @@
 #include "lexer.h"
 #include <cctype>
+#include "nlohmann/json.hpp"
 
 Token::Token(TokenKind k, std::string t, int l) : kind(k), text(std::move(t)), line(l) {}
 
@@ -53,6 +54,10 @@ Token Lexer::nextToken()
     // 结束Token
     if (c == '\0')
         return Token(TokenKind::END, "", line);
+
+    if (c == ':') { get(); return Token(TokenKind::COLON, ":", line); }
+    if (c == '[') { get(); return Token(TokenKind::LBRACKET, "[", line); }
+    if (c == ']') { get(); return Token(TokenKind::RBRACKET, "]", line); }
 
     // 单字符Token
     if (c == '(')
@@ -203,6 +208,19 @@ Token Lexer::nextToken()
         if (s == "false")
             return Token(TokenKind::KW_FALSE, s, line);
 
+        if (s == "del")
+            return Token(TokenKind::KW_DEL, s, line);
+        if (s == "class")
+            return Token(TokenKind::KW_CLASS, s, line);
+        if (s == "input")
+            return Token(TokenKind::KW_INPUT, s, line);
+        if (s == "output")
+            return Token(TokenKind::KW_OUTPUT, s, line);
+        if (s == "json")
+            return Token(TokenKind::KW_JSON, s, line);
+        if (s == "null")
+            return Token(TokenKind::KW_NULL, s, line);
+
         return Token(TokenKind::IDENT, s, line);
     }
 
@@ -234,41 +252,42 @@ Token Lexer::nextToken()
             }
         }
 
+        if (peek() == 'e' || peek() == 'E')
+        {
+            s.push_back(get());
+            if (peek() == '+' || peek() == '-') s.push_back(get());
+            if (!std::isdigit(peek())) return Token(TokenKind::UNKNOWN, s, line);
+            while (std::isdigit(peek())) s.push_back(get());
+        }
         return Token(TokenKind::NUMBER, s, line);
     }
 
-    // Strings
+    // Decode strings with the same escaping and Unicode rules as external JSON.
     if (c == '"')
     {
-        get(); // 消费 "
-        std::string s;
-        while (true)
+        int startLine = line;
+        std::string raw(1, get());
+        bool escaped = false;
+        while (peek() != '\0')
         {
             char ch = get();
-            if (ch == '\0')
-                return Token(TokenKind::UNKNOWN, s, line);
-            if (ch == '"')
-                break;
-            if (ch == '\\')
+            raw.push_back(ch);
+            if (ch == '\n') ++line;
+            if (ch == '"' && !escaped)
             {
-                char nx = get();
-                if (nx == 'n')
-                    s.push_back('\n');
-                else if (nx == 't')
-                    s.push_back('\t');
-                else if (nx == '"')
-                    s.push_back('"');
-                else if (nx == '\\')
-                    s.push_back('\\');
-                else
-                    s.push_back(nx);
+                try
+                {
+                    return Token(TokenKind::STRING, nlohmann::json::parse(raw).get<std::string>(), startLine);
+                }
+                catch (const nlohmann::json::exception &)
+                {
+                    return Token(TokenKind::UNKNOWN, raw, startLine);
+                }
             }
-            else
-            {
-                s.push_back(ch);
-            }
+            if (ch == '\\' && !escaped) escaped = true;
+            else escaped = false;
         }
-        return Token(TokenKind::STRING, s, line);
+        return Token(TokenKind::UNKNOWN, raw, startLine);
     }
 
     // 未知Token

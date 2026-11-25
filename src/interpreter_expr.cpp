@@ -1,11 +1,7 @@
 #include "interpreter.h"
 #include <stdexcept>
 #include <algorithm>
-
-void use(Expr e)
-{
-    (void)e;
-}
+#include <cmath>
 
 // Value implementation
 Value Value::makeInt(ll i)
@@ -14,6 +10,7 @@ Value Value::makeInt(ll i)
     v.type = Type::NUM;
     v.nval = static_cast<double>(i);
     v.isInteger = true;
+    v.jval = i;
     return v;
 }
 
@@ -23,6 +20,7 @@ Value Value::makeNum(double n)
     v.type = Type::NUM;
     v.nval = n;
     v.isInteger = false;
+    v.jval = n;
     return v;
 }
 
@@ -42,6 +40,28 @@ Value Value::makeBool(bool b)
     return x;
 }
 
+Value Value::fromJson(const json &value)
+{
+    if (value.is_string()) return makeStr(value.get<std::string>());
+    if (value.is_boolean()) return makeBool(value.get<bool>());
+    Value result;
+    result.jval = value;
+    if (value.is_number())
+    {
+        result.type = Type::NUM;
+        result.nval = value.get<double>();
+        result.isInteger = value.is_number_integer();
+    }
+    return result;
+}
+
+json Value::toJson() const
+{
+    if (type == Type::STR) return sval;
+    if (type == Type::BOOL) return bval;
+    return jval;
+}
+
 std::string Value::toStr() const
 {
     if (type == Type::STR)
@@ -49,13 +69,13 @@ std::string Value::toStr() const
     if (type == Type::NUM)
     {
         if (isInteger)
-            return std::to_string(static_cast<ll>(nval));
+            return jval.dump();
         else
             return std::to_string(nval);
     }
     if (type == Type::BOOL)
         return bval ? "true" : "false";
-    return "";
+    return jval.dump();
 }
 
 double Value::toNum() const
@@ -75,7 +95,7 @@ double Value::toNum() const
     }
     if (type == Type::BOOL)
         return bval ? 1.0 : 0.0;
-    return 0.0;
+    throw std::runtime_error("Cannot convert JSON object, array or null to number");
 }
 
 ll Value::toInt() const
@@ -95,7 +115,7 @@ ll Value::toInt() const
     }
     if (type == Type::BOOL)
         return bval ? 1 : 0;
-    return 0;
+    throw std::runtime_error("Cannot convert JSON object, array or null to integer");
 }
 
 bool Value::toBool() const
@@ -118,12 +138,16 @@ bool Value::isInt() const
 void Env::pushScope()
 {
     stack.emplace_back();
+    deleted.emplace_back();
 }
 
 void Env::popScope()
 {
     if (!stack.empty())
+    {
         stack.pop_back();
+        deleted.pop_back();
+    }
 }
 
 void Env::setVar(const std::string &k, const Value &v)
@@ -131,20 +155,79 @@ void Env::setVar(const std::string &k, const Value &v)
     if (stack.empty())
         pushScope();
     stack.back()[k] = v;
+    deleted.back().erase(k);
 }
 
 std::optional<Value> Env::getVar(const std::string &k)
 {
-    for (int i = int(stack.size()) - 1; i >= 0; --i)
+    for (size_t i = stack.size(); i > 0; --i)
     {
-        auto it = stack[i].find(k);
-        if (it != stack[i].end())
-            return it->second;
+        auto it = stack[i - 1].find(k);
+        if (it != stack[i - 1].end()) return it->second;
+        if (current_object && i == object_scope && declared_fields.count(k))
+            return Value::fromJson(current_object->at(k));
     }
     return std::nullopt;
 }
 
+void Env::assignVar(const std::string &k, const Value &v)
+{
+    for (size_t i = stack.size(); i > 0; --i)
+    {
+        auto it = stack[i - 1].find(k);
+        if (it != stack[i - 1].end())
+        {
+            it->second = v;
+            return;
+        }
+        if (current_object && i == object_scope && current_object->contains(k))
+        {
+            (*current_object)[k] = v.toJson();
+            return;
+        }
+    }
+    if (current_object)
+    {
+        (*current_object)[k] = v.toJson();
+        declared_fields.insert(k);
+        deleted_fields.erase(k);
+    }
+    else setVar(k, v);
+}
+
+void Env::deleteVar(const std::string &k)
+{
+    if (!stack.empty() && stack.back().erase(k))
+    {
+        deleted.back().insert(k);
+        return;
+    }
+    if (current_object && declared_fields.count(k))
+    {
+        if (object_metadata && (k == "class" || k == "id"))
+            throw std::runtime_error("Cannot delete object metadata: " + k);
+        current_object->erase(k);
+        declared_fields.erase(k);
+        deleted_fields.insert(k);
+        return;
+    }
+    throw std::runtime_error("Cannot delete variable outside current scope or undefined variable: " + k);
+}
+
+bool Env::wasDeleted(const std::string &k) const
+{
+    for (const auto &scope : deleted)
+        if (scope.count(k)) return true;
+    return current_object && deleted_fields.count(k);
+}
+
 // Interpreter implementation
+Interpreter::Interpreter(json input)
+{
+    env.input = std::move(input);
+    env.pushScope();
+}
+
 void Interpreter::execute(Program *program)
 {
     for (auto &stmt : program->stmts)
@@ -163,6 +246,42 @@ std::string Interpreter::getOutput(bool pretty) const
 
 Value Interpreter::evalExpr(Expr *e)
 {
+    if (auto literal = dynamic_cast<JsonExpr *>(e))
+    {
+        json value = nullptr;
+        if (literal->kind == JsonExpr::Kind::OBJECT)
+        {
+            value = json::object();
+            for (const auto &field : literal->fields)
+                value[field.first] = evalExpr(field.second.get()).toJson();
+        }
+        else if (literal->kind == JsonExpr::Kind::ARRAY)
+        {
+            value = json::array();
+            for (const auto &element : literal->elements)
+                value.push_back(evalExpr(element.get()).toJson());
+        }
+        return Value::fromJson(value);
+    }
+    if (auto index = dynamic_cast<IndexExpr *>(e))
+    {
+        json target = evalExpr(index->target.get()).toJson();
+        Value key = evalExpr(index->index.get());
+        if (target.is_object() && key.type == Value::Type::STR)
+        {
+            if (!target.contains(key.sval))
+                throw std::runtime_error("Missing JSON field: " + key.sval);
+            return Value::fromJson(target.at(key.sval));
+        }
+        if (target.is_array() && key.type == Value::Type::NUM &&
+            std::isfinite(key.nval) && key.nval == std::floor(key.nval))
+        {
+            if (key.nval < 0 || key.nval >= static_cast<double>(target.size()))
+                throw std::runtime_error("JSON array index out of range");
+            return Value::fromJson(target.at(static_cast<size_t>(key.nval)));
+        }
+        throw std::runtime_error("JSON index requires an object/string key or array/integer index");
+    }
     if (auto lit = dynamic_cast<LiteralExpr *>(e))
         return evalLiteral(lit);
     if (auto id = dynamic_cast<IdentExpr *>(e))
@@ -195,39 +314,13 @@ Value Interpreter::evalLiteral(LiteralExpr *lit)
 
 Value Interpreter::evalIdent(IdentExpr *id)
 {
-    // First try to get variable from environment
+    if (id->name == "input") return Value::fromJson(env.input);
     auto val = env.getVar(id->name);
-    if (val.has_value())
-        return *val;
+    if (val) return *val;
 
-    // If in object context, try to get field value from current object
-    if (env.current_object.has_value() && env.declared_fields.find(id->name) != env.declared_fields.end())
-    {
-        auto &obj = *env.current_object;
-        if (obj.contains(id->name))
-        {
-            auto &field = obj[id->name];
-            if (field.is_number())
-            {
-                double val = field.get<double>();
-                if (val == std::floor(val))
-                    return Value::makeInt(static_cast<ll>(val));
-                else
-                    return Value::makeNum(val);
-            }
-            else if (field.is_string())
-                return Value::makeStr(field.get<std::string>());
-            else if (field.is_boolean())
-                return Value::makeBool(field.get<bool>());
-        }
-    }
-
-    // If in object context and variable not found, treat as field name
-    if (env.current_object.has_value() && env.declared_fields.find(id->name) == env.declared_fields.end())
-    {
+    // Preserve legacy bare field-name strings, except explicitly deleted names.
+    if (env.current_object && !env.wasDeleted(id->name))
         return Value::makeStr(id->name);
-    }
-
     throw std::runtime_error("Undefined variable: " + id->name);
 }
 
@@ -305,6 +398,8 @@ Value Interpreter::evalBinary(BinaryExpr *b)
                 return Value::makeBool(L.sval == R.sval);
             if (L.type == Value::Type::BOOL)
                 return Value::makeBool(L.bval == R.bval);
+            if (L.type == Value::Type::JSON)
+                return Value::makeBool(L.jval == R.jval);
         }
         return Value::makeBool(false);
     }
@@ -318,6 +413,8 @@ Value Interpreter::evalBinary(BinaryExpr *b)
                 return Value::makeBool(L.sval != R.sval);
             if (L.type == Value::Type::BOOL)
                 return Value::makeBool(L.bval != R.bval);
+            if (L.type == Value::Type::JSON)
+                return Value::makeBool(L.jval != R.jval);
         }
         return Value::makeBool(true);
     }
@@ -339,14 +436,19 @@ Value Interpreter::evalBinary(BinaryExpr *b)
 
 Value Interpreter::evalCall(CallExpr *c)
 {
-    // 目前解释器还不支持函数调用
-    use(*c);
-    throw std::runtime_error("Function calls not supported");
+    auto name = dynamic_cast<IdentExpr *>(c->callee.get());
+    if (name && name->name == "input")
+    {
+        if (!c->args.empty()) throw std::runtime_error("input() takes no arguments");
+        return Value::fromJson(env.input);
+    }
+    throw std::runtime_error("Unknown function");
 }
 
 Value Interpreter::evalAccess(AccessExpr *a)
 {
-    // 目前解释器还不支持成员访问
-    use(*a);
-    throw std::runtime_error("Member access not supported");
+    json target = evalExpr(a->target.get()).toJson();
+    if (!target.is_object()) throw std::runtime_error("Member access requires a JSON object");
+    if (!target.contains(a->member)) throw std::runtime_error("Missing JSON field: " + a->member);
+    return Value::fromJson(target.at(a->member));
 }

@@ -1,6 +1,51 @@
 #include "interpreter.h"
 #include <stdexcept>
 
+namespace
+{
+struct ScopeGuard
+{
+    Env &env;
+    explicit ScopeGuard(Env &e) : env(e) { env.pushScope(); }
+    ~ScopeGuard() { env.popScope(); }
+};
+
+struct ObjectGuard
+{
+    Env &env;
+    std::optional<json> object;
+    std::unordered_set<std::string> fields, deleted;
+    size_t scope;
+    bool metadata;
+    ObjectGuard(Env &e, json value, bool reserveMetadata)
+        : env(e), object(std::move(e.current_object)), fields(std::move(e.declared_fields)),
+          deleted(std::move(e.deleted_fields)), scope(e.object_scope), metadata(e.object_metadata)
+    {
+        env.current_object = std::move(value);
+        env.declared_fields.clear();
+        env.deleted_fields.clear();
+        env.object_scope = env.stack.size();
+        env.object_metadata = reserveMetadata;
+    }
+    ~ObjectGuard()
+    {
+        env.current_object = std::move(object);
+        env.declared_fields = std::move(fields);
+        env.deleted_fields = std::move(deleted);
+        env.object_scope = scope;
+        env.object_metadata = metadata;
+    }
+};
+
+bool matchesType(const Value &value, const std::string &type)
+{
+    return type == "json" || (type == "num" && value.type == Value::Type::NUM) ||
+           (type == "str" && value.type == Value::Type::STR) ||
+           (type == "bool" && value.type == Value::Type::BOOL);
+}
+}
+
+
 void Interpreter::execStmt(Stmt *s)
 {
     if (auto es = dynamic_cast<ExprStmt *>(s))
@@ -19,184 +64,66 @@ void Interpreter::execStmt(Stmt *s)
 
     if (auto as = dynamic_cast<AssignStmt *>(s))
     {
-        Value v = evalExpr(as->expr.get());
+        env.assignVar(as->name, evalExpr(as->expr.get()));
+        return;
+    }
 
-        // Check if variable exists in any outer scope first
-        bool found = false;
-        for (int i = int(env.stack.size()) - 1; i >= 0; --i)
+    if (auto ds = dynamic_cast<DelStmt *>(s))
+    {
+        try { env.deleteVar(ds->name); }
+        catch (const std::exception &ex)
         {
-            auto it = env.stack[i].find(as->name);
-            if (it != env.stack[i].end())
-            {
-                // Update existing variable in its original scope
-                env.stack[i][as->name] = v;
-                found = true;
-                break;
-            }
+            throw std::runtime_error("Runtime error (line " + std::to_string(ds->line) + "): " + ex.what());
         }
+        return;
+    }
 
-        if (!found)
+    if (auto cs = dynamic_cast<ClassStmt *>(s))
+    {
+        if (env.stack.size() != 1 || env.current_object)
+            throw std::runtime_error("Class templates must be defined at top level");
+        if (!env.classes.emplace(cs->name, cs->fields).second)
+            throw std::runtime_error("Duplicate class template: " + cs->name);
+        return;
+    }
+
+    if (auto input = dynamic_cast<InputStmt *>(s))
+    {
+        if (!env.input.is_object())
+            throw std::runtime_error("Input declarations require a JSON object");
+        for (const auto &field : input->fields)
         {
-            // Variable doesn't exist in stack, check if inside object
-            if (env.current_object.has_value())
-            {
-                // Check if it's already declared as object field
-                if (env.declared_fields.count(as->name) > 0 || env.current_object->contains(as->name))
-                {
-                    // Update existing object field
-                    if (v.type == Value::Type::NUM && v.isInteger)
-                        env.current_object->operator[](as->name) = json(static_cast<ll>(v.nval));
-                    else if (v.type == Value::Type::NUM)
-                        env.current_object->operator[](as->name) = json(v.nval);
-                    else if (v.type == Value::Type::BOOL)
-                        env.current_object->operator[](as->name) = json(v.bval);
-                    else
-                        env.current_object->operator[](as->name) = json(v.sval);
-                }
-                else
-                {
-                    // Create new object field
-                    if (v.type == Value::Type::NUM && v.isInteger)
-                        env.current_object->operator[](as->name) = json(static_cast<ll>(v.nval));
-                    else if (v.type == Value::Type::NUM)
-                        env.current_object->operator[](as->name) = json(v.nval);
-                    else if (v.type == Value::Type::BOOL)
-                        env.current_object->operator[](as->name) = json(v.bval);
-                    else
-                        env.current_object->operator[](as->name) = json(v.sval);
-                    env.declared_fields.insert(as->name);
-                }
-            }
+            auto decl = static_cast<DeclStmt *>(field.get());
+            Value value;
+            if (env.input.contains(decl->name))
+                value = Value::fromJson(env.input.at(decl->name));
+            else if (decl->init || !decl->initBlock.empty())
+                value = evalDecl(decl);
             else
-            {
-                // Create in current scope
-                env.setVar(as->name, v);
-            }
+                throw std::runtime_error("Missing required input field: " + decl->name);
+            if (!matchesType(value, decl->type))
+                throw std::runtime_error("Input field '" + decl->name + "' must have type " + decl->type);
+            env.setVar(decl->name, value);
         }
+        return;
+    }
+
+    if (auto output = dynamic_cast<OutputStmt *>(s))
+    {
+        json value = output->expr ? evalExpr(output->expr.get()).toJson()
+                                  : buildObject(output->body, json::object());
+        env.output.push_back(std::move(value));
         return;
     }
 
     if (auto ds = dynamic_cast<DeclStmt *>(s))
     {
-        Value v;
-        if (!ds->initBlock.empty())
-        {
-            // Create new scope for the initialization block
-            env.pushScope();
-
-            // Keep object context active so fields can be accessed in initialization blocks
-            // This is required by SYNTAX.md specification
-
-            // Execute statements in the block and track the last expression value
-            Value lastExprValue;
-            bool hasLastExpr = false;
-            std::string lastVar;
-
-            for (size_t i = 0; i < ds->initBlock.size(); ++i)
-            {
-                auto &stmt = ds->initBlock[i];
-                bool isLastStmt = (i == ds->initBlock.size() - 1);
-
-                // Check if this is an expression statement (the last expression should be returned)
-                if (auto exprStmt = dynamic_cast<ExprStmt *>(stmt.get()))
-                {
-                    lastExprValue = evalExpr(exprStmt->expr.get());
-                    hasLastExpr = true;
-                }
-                // Special handling for if statements that can return values
-                else if (isLastStmt)
-                {
-                    if (auto ifStmt = dynamic_cast<IfStmt *>(stmt.get()))
-                    {
-                        // For if statements as the last statement, we need to capture their return value
-                        lastExprValue = execIfWithReturn(ifStmt);
-                        hasLastExpr = true;
-                    }
-                    else
-                    {
-                        execStmt(stmt.get());
-                        // If it's a declaration, track it as potential last variable
-                        if (auto innerDecl = dynamic_cast<DeclStmt *>(stmt.get()))
-                        {
-                            lastVar = innerDecl->name;
-                        }
-                    }
-                }
-                else
-                {
-                    execStmt(stmt.get());
-                    // If it's a declaration, track it as potential last variable
-                    if (auto innerDecl = dynamic_cast<DeclStmt *>(stmt.get()))
-                    {
-                        lastVar = innerDecl->name;
-                    }
-                }
-            }
-
-            // Get the final value: prefer last expression, then last declared variable
-            Value blockResult;
-            bool hasResult = false;
-
-            if (hasLastExpr)
-            {
-                blockResult = lastExprValue;
-                hasResult = true;
-            }
-            else if (!lastVar.empty())
-            {
-                auto varValue = env.getVar(lastVar);
-                if (varValue.has_value())
-                {
-                    blockResult = varValue.value();
-                    hasResult = true;
-                }
-            }
-
-            // Pop the scope
-            env.popScope();
-
-            // Set the final value
-            if (hasResult)
-            {
-                v = blockResult;
-            }
-            else
-            {
-                // No valid result, use default
-                if (ds->type == "num")
-                    v = Value::makeNum(0.0);
-                else if (ds->type == "str")
-                    v = Value::makeStr("");
-                else if (ds->type == "bool")
-                    v = Value::makeBool(false);
-            }
-        }
-        else if (ds->init.has_value())
-        {
-            v = evalExpr(ds->init->get());
-        }
-        else
-        {
-            // Default values
-            if (ds->type == "num")
-                v = Value::makeNum(0.0);
-            else if (ds->type == "str")
-                v = Value::makeStr("");
-            else if (ds->type == "bool")
-                v = Value::makeBool(false);
-        }
-
+        Value v = evalDecl(ds);
         // If inside object, write to object field, else to var
         if (env.current_object.has_value())
         {
-            if (v.type == Value::Type::NUM && v.isInteger)
-                env.current_object->operator[](ds->name) = json(static_cast<ll>(v.nval));
-            else if (v.type == Value::Type::NUM)
-                env.current_object->operator[](ds->name) = json(v.nval);
-            else if (v.type == Value::Type::BOOL)
-                env.current_object->operator[](ds->name) = json(v.bval);
-            else
-                env.current_object->operator[](ds->name) = json(v.sval);
+            (*env.current_object)[ds->name] = v.toJson();
+            env.deleted_fields.erase(ds->name);
             env.declared_fields.insert(ds->name);
         }
         else
@@ -261,7 +188,7 @@ void Interpreter::execStmt(Stmt *s)
         }
 
         // Iterate
-        env.pushScope();
+        ScopeGuard scope(env);
         if (step == 0)
             step = 1;
 
@@ -284,11 +211,6 @@ void Interpreter::execStmt(Stmt *s)
                 {
                     continue;
                 }
-                catch (...)
-                {
-                    env.popScope();
-                    throw;
-                }
             }
         }
         else
@@ -310,54 +232,30 @@ void Interpreter::execStmt(Stmt *s)
                 {
                     continue;
                 }
-                catch (...)
-                {
-                    env.popScope();
-                    throw;
-                }
             }
         }
-        env.popScope();
         return;
     }
 
     if (auto os = dynamic_cast<ObjStmt *>(s))
     {
-        // Create object
-        env.current_object = json::object();
-        env.declared_fields.clear();
-        env.current_object->operator[]("class") = os->className;
-
-        Value idv = evalExpr(os->idExpr.get());
-        // ID as int if int, num if num, else string
-        if (idv.type == Value::Type::NUM)
+        Value id = evalExpr(os->idExpr.get());
+        json object = {{"class", os->className},
+                       {"id", id.type == Value::Type::NUM ? id.toJson() : json(id.toStr())}};
+        object = buildObject(os->body, std::move(object), true);
+        auto schema = env.classes.find(os->className);
+        if (schema != env.classes.end())
         {
-            if (idv.isInteger)
+            json exported = {{"class", object.at("class")}, {"id", object.at("id")}};
+            for (const auto &field : schema->second)
             {
-                env.current_object->operator[]("id") = static_cast<ll>(idv.nval);
+                if (!object.contains(field))
+                    throw std::runtime_error("Missing export field '" + field + "' in class '" + os->className + "'");
+                exported[field] = object.at(field);
             }
-            else
-            {
-                env.current_object->operator[]("id") = idv.nval;
-            }
+            object = std::move(exported);
         }
-        else
-        {
-            env.current_object->operator[]("id") = idv.toStr();
-        }
-
-        // Execute body with object context; use new scope for body variables
-        env.pushScope();
-        for (auto &st : os->body)
-        {
-            execStmt(st.get());
-        }
-        env.popScope();
-
-        // Push to output
-        env.output.push_back(*env.current_object);
-        env.current_object.reset();
-        env.declared_fields.clear();
+        env.output.push_back(std::move(object));
         return;
     }
 
@@ -418,7 +316,7 @@ Value Interpreter::execIfWithReturn(IfStmt *is)
 // Helper function to execute block and return the last expression value
 Value Interpreter::execBlockWithReturn(const std::vector<StmtPtr> &body)
 {
-    env.pushScope();
+    ScopeGuard scope(env);
 
     Value lastValue = Value::makeNum(0.0);
     bool hasValue = false;
@@ -447,15 +345,130 @@ Value Interpreter::execBlockWithReturn(const std::vector<StmtPtr> &body)
         }
     }
 
-    env.popScope();
-
     return hasValue ? lastValue : Value::makeNum(0.0);
 }
 
 void Interpreter::execBlock(const std::vector<StmtPtr> &body)
 {
-    env.pushScope();
+    ScopeGuard scope(env);
     for (auto &st : body)
         execStmt(st.get());
-    env.popScope();
+}
+
+Value Interpreter::evalDecl(DeclStmt *ds)
+{
+    Value v;
+    if (!ds->initBlock.empty())
+    {
+        // Create new scope for the initialization block
+        ScopeGuard scope(env);
+
+        // Keep object context active so fields can be accessed in initialization blocks
+        // This is required by SYNTAX.md specification
+
+        // Execute statements in the block and track the last expression value
+        Value lastExprValue;
+        bool hasLastExpr = false;
+        std::string lastVar;
+
+        for (size_t i = 0; i < ds->initBlock.size(); ++i)
+        {
+            auto &stmt = ds->initBlock[i];
+            bool isLastStmt = (i == ds->initBlock.size() - 1);
+
+            // Check if this is an expression statement (the last expression should be returned)
+            if (auto exprStmt = dynamic_cast<ExprStmt *>(stmt.get()))
+            {
+                lastExprValue = evalExpr(exprStmt->expr.get());
+                hasLastExpr = true;
+            }
+            // Special handling for if statements that can return values
+            else if (isLastStmt)
+            {
+                if (auto ifStmt = dynamic_cast<IfStmt *>(stmt.get()))
+                {
+                    // For if statements as the last statement, we need to capture their return value
+                    lastExprValue = execIfWithReturn(ifStmt);
+                    hasLastExpr = true;
+                }
+                else
+                {
+                    execStmt(stmt.get());
+                    // If it's a declaration, track it as potential last variable
+                    if (auto innerDecl = dynamic_cast<DeclStmt *>(stmt.get()))
+                    {
+                        lastVar = innerDecl->name;
+                    }
+                }
+            }
+            else
+            {
+                execStmt(stmt.get());
+                // If it's a declaration, track it as potential last variable
+                if (auto innerDecl = dynamic_cast<DeclStmt *>(stmt.get()))
+                {
+                    lastVar = innerDecl->name;
+                }
+            }
+        }
+
+        // Get the final value: prefer last expression, then last declared variable
+        Value blockResult;
+        bool hasResult = false;
+
+        if (hasLastExpr)
+        {
+            blockResult = lastExprValue;
+            hasResult = true;
+        }
+        else if (!lastVar.empty())
+        {
+            auto varValue = env.getVar(lastVar);
+            if (varValue.has_value())
+            {
+                blockResult = varValue.value();
+                hasResult = true;
+            }
+        }
+
+        // Set the final value
+        if (hasResult)
+        {
+            v = blockResult;
+        }
+        else
+        {
+            // No valid result, use default
+            if (ds->type == "num")
+                v = Value::makeNum(0.0);
+            else if (ds->type == "str")
+                v = Value::makeStr("");
+            else if (ds->type == "bool")
+                v = Value::makeBool(false);
+        }
+    }
+    else if (ds->init.has_value())
+    {
+        v = evalExpr(ds->init->get());
+    }
+    else
+    {
+        // Default values
+        if (ds->type == "num")
+            v = Value::makeNum(0.0);
+        else if (ds->type == "str")
+            v = Value::makeStr("");
+        else if (ds->type == "bool")
+            v = Value::makeBool(false);
+    }
+
+    return v;
+}
+
+json Interpreter::buildObject(const std::vector<StmtPtr> &body, json object, bool metadata)
+{
+    ScopeGuard scope(env);
+    ObjectGuard context(env, std::move(object), metadata);
+    for (const auto &stmt : body) execStmt(stmt.get());
+    return *env.current_object;
 }

@@ -77,7 +77,7 @@ struct BinaryExpr : Expr
     BinaryExpr(ExprPtr l, std::string o, ExprPtr r, int ln);
 };
 
-// Function call expressions 函数调用表达式(函数名 + 实参列表) TODO 这个似乎解释器还不支持
+// Function call expressions 函数调用表达式(目前支持 input())
 struct CallExpr : Expr
 {
     ExprPtr callee;
@@ -85,12 +85,53 @@ struct CallExpr : Expr
     CallExpr(ExprPtr c, std::vector<ExprPtr> a, int l);
 };
 
-// Member access expressions 成员访问表达式(目标对象 + 成员名) TODO 这个似乎解释器还不支持
+// Member access expressions 成员访问表达式(目标对象 + 成员名)
 struct AccessExpr : Expr
 {
     ExprPtr target;
     std::string member;
     AccessExpr(ExprPtr t, std::string m, int l);
+};
+
+struct JsonExpr : Expr
+{
+    enum class Kind { OBJECT, ARRAY, NIL } kind;
+    std::vector<std::pair<std::string, ExprPtr>> fields;
+    std::vector<ExprPtr> elements;
+    JsonExpr(Kind k, int l) : Expr(l), kind(k) {}
+};
+
+struct IndexExpr : Expr
+{
+    ExprPtr target, index;
+    IndexExpr(ExprPtr t, ExprPtr i, int l)
+        : Expr(l), target(std::move(t)), index(std::move(i)) {}
+};
+
+struct DelStmt : Stmt
+{
+    std::string name;
+    DelStmt(std::string n, int l) : Stmt(l), name(std::move(n)) {}
+};
+
+struct ClassStmt : Stmt
+{
+    std::string name;
+    std::vector<std::string> fields;
+    ClassStmt(std::string n, int l) : Stmt(l), name(std::move(n)) {}
+};
+
+struct InputStmt : Stmt
+{
+    std::vector<StmtPtr> fields;
+    explicit InputStmt(int l) : Stmt(l) {}
+};
+
+struct OutputStmt : Stmt
+{
+    ExprPtr expr;
+    std::vector<StmtPtr> body;
+    explicit OutputStmt(int l) : Stmt(l) {}
 };
 
 // Program (root node) 程序(根节点)
@@ -120,7 +161,7 @@ struct AssignStmt : Stmt
 // 声明语句(类型 + 变量名 + 初始化语句块)
 struct DeclStmt : Stmt
 {
-    std::string type; // "num", "str", "bool"
+    std::string type; // "num", "str", "bool", "json"
     std::string name;
     std::optional<ExprPtr> init;
     std::vector<StmtPtr> initBlock; // For statement block initialization

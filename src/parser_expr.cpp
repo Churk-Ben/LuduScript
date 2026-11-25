@@ -1,4 +1,5 @@
 #include "parser.h"
+#include <unordered_set>
 
 ExprPtr Parser::parseExpr()
 {
@@ -120,6 +121,37 @@ ExprPtr Parser::parsePrimary()
 {
     int line = cur.line;
 
+    if (match(TokenKind::KW_NULL))
+        return parseCall(std::make_unique<JsonExpr>(JsonExpr::Kind::NIL, line));
+    if (match(TokenKind::LBRACE))
+    {
+        auto expr = std::make_unique<JsonExpr>(JsonExpr::Kind::OBJECT, line);
+        std::unordered_set<std::string> keys;
+        if (cur.kind != TokenKind::RBRACE)
+        {
+            do
+            {
+                if (cur.kind != TokenKind::STRING) error("Expected quoted JSON object key");
+                std::string key = consume().text;
+                if (!keys.insert(key).second) error("Duplicate JSON key: " + key);
+                expect(TokenKind::COLON, "Expected ':' after JSON key");
+                expr->fields.emplace_back(std::move(key), parseExpr());
+            } while (match(TokenKind::COMMA));
+        }
+        expect(TokenKind::RBRACE, "Expected '}' after JSON object");
+        return parseCall(std::move(expr));
+    }
+    if (match(TokenKind::LBRACKET))
+    {
+        auto expr = std::make_unique<JsonExpr>(JsonExpr::Kind::ARRAY, line);
+        if (cur.kind != TokenKind::RBRACKET)
+        {
+            do { expr->elements.push_back(parseExpr()); } while (match(TokenKind::COMMA));
+        }
+        expect(TokenKind::RBRACKET, "Expected ']' after JSON array");
+        return parseCall(std::move(expr));
+    }
+
     // Numbers (integers and floating point)
     if (cur.kind == TokenKind::NUMBER)
     {
@@ -128,7 +160,7 @@ ExprPtr Parser::parsePrimary()
 
         ExprPtr expr;
         // 检查是否包含小数点来判断是整数还是浮点数
-        if (text.find('.') != std::string::npos)
+        if (text.find_first_of(".eE") != std::string::npos)
         {
             double value = std::stod(text);
             expr = std::make_unique<LiteralExpr>(value, line);
@@ -167,7 +199,7 @@ ExprPtr Parser::parsePrimary()
     }
 
     // Identifiers
-    if (cur.kind == TokenKind::IDENT)
+    if (cur.kind == TokenKind::IDENT || cur.kind == TokenKind::KW_INPUT)
     {
         std::string name = cur.text;
         consume();
@@ -209,6 +241,13 @@ ExprPtr Parser::parseCall(ExprPtr callee)
 
             expect(TokenKind::RPAREN, "Expected ')' after arguments");
             callee = std::make_unique<CallExpr>(std::move(callee), std::move(args), line);
+        }
+        else if (match(TokenKind::LBRACKET))
+        {
+            int line = cur.line;
+            auto index = parseExpr();
+            expect(TokenKind::RBRACKET, "Expected ']' after index");
+            callee = std::make_unique<IndexExpr>(std::move(callee), std::move(index), line);
         }
         else if (cur.kind == TokenKind::DOT)
         {

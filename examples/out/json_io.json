@@ -1,0 +1,6 @@
+[
+  {"class": "Card", "id": 1, "name": "Card_1", "power": 22},
+  {"class": "Card", "id": 2, "name": "Card_2", "power": 42},
+  {"generated": 2, "metadata": {"tags": ["demo"], "note": null}},
+  {"status": "ok", "total": 2}
+]

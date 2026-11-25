@@ -45,18 +45,6 @@ void Parser::error(const std::string &msg)
     throw std::runtime_error(oss.str());
 }
 
-bool Parser::isExpressionStart()
-{
-    return cur.kind == TokenKind::NUMBER ||
-           cur.kind == TokenKind::STRING ||
-           cur.kind == TokenKind::IDENT ||
-           cur.kind == TokenKind::KW_TRUE ||
-           cur.kind == TokenKind::KW_FALSE ||
-           cur.kind == TokenKind::LPAREN ||
-           cur.kind == TokenKind::MINUS ||
-           cur.kind == TokenKind::NOT;
-}
-
 std::unique_ptr<Program> Parser::parseProgram()
 {
     auto prog = std::make_unique<Program>();
@@ -69,13 +57,22 @@ std::unique_ptr<Program> Parser::parseProgram()
 
 StmtPtr Parser::parseStmt()
 {
+    if (cur.kind == TokenKind::KW_DEL) return parseDel();
+    if (cur.kind == TokenKind::KW_CLASS) return parseClass();
+    if (cur.kind == TokenKind::KW_OUTPUT) return parseOutput();
+    if (cur.kind == TokenKind::KW_INPUT)
+    {
+        Lexer lookahead = lex;
+        if (lookahead.nextToken().kind == TokenKind::LBRACE)
+            return parseInput();
+    }
     if (cur.kind == TokenKind::KW_IF)
         return parseIf();
     if (cur.kind == TokenKind::KW_FOR)
         return parseFor();
     if (cur.kind == TokenKind::KW_OBJ)
         return parseObj();
-    if (cur.kind == TokenKind::KW_NUM || cur.kind == TokenKind::KW_STR || cur.kind == TokenKind::KW_BOOL)
+    if (cur.kind == TokenKind::KW_NUM || cur.kind == TokenKind::KW_STR || cur.kind == TokenKind::KW_BOOL || cur.kind == TokenKind::KW_JSON)
         return parseDecl();
     if (cur.kind == TokenKind::KW_BREAK)
     {
@@ -116,7 +113,8 @@ StmtPtr Parser::parseStmt()
     // Expression statement
     auto expr = parseExpr();
     match(TokenKind::SEMI); // Optional semicolon
-    return std::make_unique<ExprStmt>(std::move(expr), expr->line);
+    int line = expr->line;
+    return std::make_unique<ExprStmt>(std::move(expr), line);
 }
 
 StmtPtr Parser::parseIf()
@@ -222,40 +220,17 @@ StmtPtr Parser::parseDecl()
     std::optional<ExprPtr> init;
     std::vector<StmtPtr> initBlock;
 
-    if (match(TokenKind::LBRACE))
+    if (cur.kind == TokenKind::LBRACE)
     {
-        // Check if it's an empty initializer block (default value)
-        if (cur.kind != TokenKind::RBRACE)
+        initBlock = parseBlock();
+        if (initBlock.size() == 1)
         {
-            // Try to parse as a single expression first
-            if (isExpressionStart())
+            if (auto expr = dynamic_cast<ExprStmt *>(initBlock.front().get()))
             {
-                auto expr = parseExpr();
-                if (cur.kind == TokenKind::RBRACE)
-                {
-                    // Single expression case
-                    init = std::move(expr);
-                }
-                else
-                {
-                    // Multiple statements case - convert first expression to statement
-                    initBlock.push_back(std::make_unique<ExprStmt>(std::move(expr), cur.line));
-                    while (cur.kind != TokenKind::RBRACE && cur.kind != TokenKind::END)
-                    {
-                        initBlock.push_back(parseStmt());
-                    }
-                }
-            }
-            else
-            {
-                // Parse statements in the block
-                while (cur.kind != TokenKind::RBRACE && cur.kind != TokenKind::END)
-                {
-                    initBlock.push_back(parseStmt());
-                }
+                init = std::move(expr->expr);
+                initBlock.clear();
             }
         }
-        expect(TokenKind::RBRACE, "Expected '}' after initializer");
     }
 
     match(TokenKind::SEMI); // Optional semicolon
@@ -283,4 +258,77 @@ std::vector<StmtPtr> Parser::parseBlock()
 
     expect(TokenKind::RBRACE, "Expected '}'");
     return stmts;
+}
+
+StmtPtr Parser::parseDel()
+{
+    int line = consume().line;
+    bool parens = match(TokenKind::LPAREN);
+    if (cur.kind != TokenKind::IDENT) error("Expected variable name after 'del'");
+    auto stmt = std::make_unique<DelStmt>(consume().text, line);
+    if (parens) expect(TokenKind::RPAREN, "Expected ')' after variable name");
+    match(TokenKind::SEMI);
+    return stmt;
+}
+
+StmtPtr Parser::parseClass()
+{
+    int line = consume().line;
+    expect(TokenKind::LPAREN, "Expected '(' after 'class'");
+    if (cur.kind != TokenKind::STRING) error("Expected class name string");
+    auto stmt = std::make_unique<ClassStmt>(consume().text, line);
+    expect(TokenKind::RPAREN, "Expected ')' after class name");
+    expect(TokenKind::LBRACE, "Expected '{' before export fields");
+    while (cur.kind != TokenKind::RBRACE)
+    {
+        if (cur.kind != TokenKind::IDENT && cur.kind != TokenKind::STRING)
+            error("Expected export field name");
+        std::string field = consume().text;
+        if (std::find(stmt->fields.begin(), stmt->fields.end(), field) != stmt->fields.end())
+            error("Duplicate export field: " + field);
+        stmt->fields.push_back(std::move(field));
+        if (!match(TokenKind::COMMA)) match(TokenKind::SEMI);
+    }
+    consume();
+    match(TokenKind::SEMI);
+    return stmt;
+}
+
+StmtPtr Parser::parseInput()
+{
+    auto stmt = std::make_unique<InputStmt>(consume().line);
+    stmt->fields = parseBlock();
+    std::vector<std::string> names;
+    for (const auto &field : stmt->fields)
+    {
+        auto decl = dynamic_cast<DeclStmt *>(field.get());
+        if (!decl) error("Input blocks accept only field declarations");
+        if (std::find(names.begin(), names.end(), decl->name) != names.end())
+            error("Duplicate input field: " + decl->name);
+        names.push_back(decl->name);
+    }
+    match(TokenKind::SEMI);
+    return stmt;
+}
+
+StmtPtr Parser::parseOutput()
+{
+    auto stmt = std::make_unique<OutputStmt>(consume().line);
+    if (match(TokenKind::LPAREN))
+    {
+        stmt->expr = parseExpr();
+        expect(TokenKind::RPAREN, "Expected ')' after output value");
+    }
+    else if (cur.kind == TokenKind::LBRACE)
+    {
+        Lexer lookahead = lex;
+        auto first = lookahead.nextToken();
+        if (first.kind == TokenKind::STRING || first.kind == TokenKind::RBRACE)
+            stmt->expr = parseExpr();
+        else
+            stmt->body = parseBlock();
+    }
+    else error("Expected '(' or '{' after 'output'");
+    match(TokenKind::SEMI);
+    return stmt;
 }

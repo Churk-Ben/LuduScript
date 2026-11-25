@@ -24,6 +24,12 @@ enum class TokenKind
     KW_BOOL,
     KW_TRUE,
     KW_FALSE,
+    KW_DEL,
+    KW_CLASS,
+    KW_INPUT,
+    KW_OUTPUT,
+    KW_JSON,
+    KW_NULL,
     // 符号
     LPAREN,
     RPAREN,
@@ -32,6 +38,9 @@ enum class TokenKind
     COMMA,
     SEMI,
     DOT,
+    COLON,
+    LBRACKET,
+    RBRACKET,
     // 运算符
     PLUS,
     MINUS,

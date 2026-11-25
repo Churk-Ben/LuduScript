@@ -15,8 +15,7 @@
     "rank_name": 2,
     "rank_value": 2,
     "suit": "Spades",
-    "suit_value": 1,
-    "temp": 2
+    "suit_value": 1
   },
   {
     "class": "Card",
@@ -25,8 +24,7 @@
     "rank_name": 3,
     "rank_value": 3,
     "suit": "Spades",
-    "suit_value": 1,
-    "temp": 3
+    "suit_value": 1
   },
   {
     "class": "Card",
@@ -35,8 +33,7 @@
     "rank_name": 4,
     "rank_value": 4,
     "suit": "Spades",
-    "suit_value": 1,
-    "temp": 4
+    "suit_value": 1
   },
   {
     "class": "Card",
@@ -45,8 +42,7 @@
     "rank_name": 5,
     "rank_value": 5,
     "suit": "Spades",
-    "suit_value": 1,
-    "temp": 5
+    "suit_value": 1
   },
   {
     "class": "Card",
@@ -55,8 +51,7 @@
     "rank_name": 6,
     "rank_value": 6,
     "suit": "Spades",
-    "suit_value": 1,
-    "temp": 6
+    "suit_value": 1
   },
   {
     "class": "Card",
@@ -65,8 +60,7 @@
     "rank_name": 7,
     "rank_value": 7,
     "suit": "Spades",
-    "suit_value": 1,
-    "temp": 7
+    "suit_value": 1
   },
   {
     "class": "Card",
@@ -75,8 +69,7 @@
     "rank_name": 8,
     "rank_value": 8,
     "suit": "Spades",
-    "suit_value": 1,
-    "temp": 8
+    "suit_value": 1
   },
   {
     "class": "Card",
@@ -85,8 +78,7 @@
     "rank_name": 9,
     "rank_value": 9,
     "suit": "Spades",
-    "suit_value": 1,
-    "temp": 9
+    "suit_value": 1
   },
   {
     "class": "Card",
@@ -95,8 +87,7 @@
     "rank_name": 10,
     "rank_value": 10,
     "suit": "Spades",
-    "suit_value": 1,
-    "temp": 10
+    "suit_value": 1
   },
   {
     "class": "Card",
@@ -141,8 +132,7 @@
     "rank_name": 2,
     "rank_value": 2,
     "suit": "Hearts",
-    "suit_value": 2,
-    "temp": 2
+    "suit_value": 2
   },
   {
     "class": "Card",
@@ -151,8 +141,7 @@
     "rank_name": 3,
     "rank_value": 3,
     "suit": "Hearts",
-    "suit_value": 2,
-    "temp": 3
+    "suit_value": 2
   },
   {
     "class": "Card",
@@ -161,8 +150,7 @@
     "rank_name": 4,
     "rank_value": 4,
     "suit": "Hearts",
-    "suit_value": 2,
-    "temp": 4
+    "suit_value": 2
   },
   {
     "class": "Card",
@@ -171,8 +159,7 @@
     "rank_name": 5,
     "rank_value": 5,
     "suit": "Hearts",
-    "suit_value": 2,
-    "temp": 5
+    "suit_value": 2
   },
   {
     "class": "Card",
@@ -181,8 +168,7 @@
     "rank_name": 6,
     "rank_value": 6,
     "suit": "Hearts",
-    "suit_value": 2,
-    "temp": 6
+    "suit_value": 2
   },
   {
     "class": "Card",
@@ -191,8 +177,7 @@
     "rank_name": 7,
     "rank_value": 7,
     "suit": "Hearts",
-    "suit_value": 2,
-    "temp": 7
+    "suit_value": 2
   },
   {
     "class": "Card",
@@ -201,8 +186,7 @@
     "rank_name": 8,
     "rank_value": 8,
     "suit": "Hearts",
-    "suit_value": 2,
-    "temp": 8
+    "suit_value": 2
   },
   {
     "class": "Card",
@@ -211,8 +195,7 @@
     "rank_name": 9,
     "rank_value": 9,
     "suit": "Hearts",
-    "suit_value": 2,
-    "temp": 9
+    "suit_value": 2
   },
   {
     "class": "Card",
@@ -221,8 +204,7 @@
     "rank_name": 10,
     "rank_value": 10,
     "suit": "Hearts",
-    "suit_value": 2,
-    "temp": 10
+    "suit_value": 2
   },
   {
     "class": "Card",
@@ -267,8 +249,7 @@
     "rank_name": 2,
     "rank_value": 2,
     "suit": "Clubs",
-    "suit_value": 3,
-    "temp": 2
+    "suit_value": 3
   },
   {
     "class": "Card",
@@ -277,8 +258,7 @@
     "rank_name": 3,
     "rank_value": 3,
     "suit": "Clubs",
-    "suit_value": 3,
-    "temp": 3
+    "suit_value": 3
   },
   {
     "class": "Card",
@@ -287,8 +267,7 @@
     "rank_name": 4,
     "rank_value": 4,
     "suit": "Clubs",
-    "suit_value": 3,
-    "temp": 4
+    "suit_value": 3
   },
   {
     "class": "Card",
@@ -297,8 +276,7 @@
     "rank_name": 5,
     "rank_value": 5,
     "suit": "Clubs",
-    "suit_value": 3,
-    "temp": 5
+    "suit_value": 3
   },
   {
     "class": "Card",
@@ -307,8 +285,7 @@
     "rank_name": 6,
     "rank_value": 6,
     "suit": "Clubs",
-    "suit_value": 3,
-    "temp": 6
+    "suit_value": 3
   },
   {
     "class": "Card",
@@ -317,8 +294,7 @@
     "rank_name": 7,
     "rank_value": 7,
     "suit": "Clubs",
-    "suit_value": 3,
-    "temp": 7
+    "suit_value": 3
   },
   {
     "class": "Card",
@@ -327,8 +303,7 @@
     "rank_name": 8,
     "rank_value": 8,
     "suit": "Clubs",
-    "suit_value": 3,
-    "temp": 8
+    "suit_value": 3
   },
   {
     "class": "Card",
@@ -337,8 +312,7 @@
     "rank_name": 9,
     "rank_value": 9,
     "suit": "Clubs",
-    "suit_value": 3,
-    "temp": 9
+    "suit_value": 3
   },
   {
     "class": "Card",
@@ -347,8 +321,7 @@
     "rank_name": 10,
     "rank_value": 10,
     "suit": "Clubs",
-    "suit_value": 3,
-    "temp": 10
+    "suit_value": 3
   },
   {
     "class": "Card",
@@ -393,8 +366,7 @@
     "rank_name": 2,
     "rank_value": 2,
     "suit": "Diamonds",
-    "suit_value": 4,
-    "temp": 2
+    "suit_value": 4
   },
   {
     "class": "Card",
@@ -403,8 +375,7 @@
     "rank_name": 3,
     "rank_value": 3,
     "suit": "Diamonds",
-    "suit_value": 4,
-    "temp": 3
+    "suit_value": 4
   },
   {
     "class": "Card",
@@ -413,8 +384,7 @@
     "rank_name": 4,
     "rank_value": 4,
     "suit": "Diamonds",
-    "suit_value": 4,
-    "temp": 4
+    "suit_value": 4
   },
   {
     "class": "Card",
@@ -423,8 +393,7 @@
     "rank_name": 5,
     "rank_value": 5,
     "suit": "Diamonds",
-    "suit_value": 4,
-    "temp": 5
+    "suit_value": 4
   },
   {
     "class": "Card",
@@ -433,8 +402,7 @@
     "rank_name": 6,
     "rank_value": 6,
     "suit": "Diamonds",
-    "suit_value": 4,
-    "temp": 6
+    "suit_value": 4
   },
   {
     "class": "Card",
@@ -443,8 +411,7 @@
     "rank_name": 7,
     "rank_value": 7,
     "suit": "Diamonds",
-    "suit_value": 4,
-    "temp": 7
+    "suit_value": 4
   },
   {
     "class": "Card",
@@ -453,8 +420,7 @@
     "rank_name": 8,
     "rank_value": 8,
     "suit": "Diamonds",
-    "suit_value": 4,
-    "temp": 8
+    "suit_value": 4
   },
   {
     "class": "Card",
@@ -463,8 +429,7 @@
     "rank_name": 9,
     "rank_value": 9,
     "suit": "Diamonds",
-    "suit_value": 4,
-    "temp": 9
+    "suit_value": 4
   },
   {
     "class": "Card",
@@ -473,8 +438,7 @@
     "rank_name": 10,
     "rank_value": 10,
     "suit": "Diamonds",
-    "suit_value": 4,
-    "temp": 10
+    "suit_value": 4
   },
   {
     "class": "Card",

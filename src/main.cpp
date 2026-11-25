@@ -25,6 +25,9 @@ int main(int argc, char **argv)
     app.add_option("-o,--output", options.outputFile, "Output JSON file; defaults to stdout")
         ->check(filePath);
     app.add_flag("-p,--pretty", options.pretty, "Pretty-print JSON output");
+    app.add_option("--debug", options.debug,
+                   "Inspect lexer, ast (alias: parser), or all; do not execute the script")
+        ->check(CLI::IsMember({"lexer", "ast", "parser", "all"}));
 
     CLI11_PARSE(app, argc, argv);
     return run(options);

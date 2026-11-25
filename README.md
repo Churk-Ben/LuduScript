@@ -75,7 +75,7 @@ make -j$(nproc)
 命令行参数由 CLI11 解析，支持 `-h/--help`、长短选项和 `--input=文件名` / `--output=文件名`。
 以 `-` 开头的脚本文件名可放在 `--` 后面，例如 `luduscript -- -script.gen`。
 输入输出文件名若以 `--` 开头或与选项同名，请加 `./` 前缀，例如 `--output ./--pretty`。
-缺失必填参数、空文件路径和未知选项会报错。CLI11 固定版本随源码放在 `third_party/CLI11`，构建时无需下载依赖。
+缺失必填参数、空文件路径和未知选项会报错。CLI11 和 nlohmann/json 随源码统一放在 `lib/`，构建时无需下载依赖。
 
 ## 语法示例
 
@@ -114,13 +114,17 @@ LuduScript/
 │   ├── ast.cpp           # 抽象语法树
 │   └── ludus_legacy/     # 遗留代码
 │       └── LuduScript.cpp
-├── include/              # 头文件
+├── include/              # 项目自身的头文件
 │   ├── runner.h          # RunOptions 与执行入口
 │   ├── lexer.h
 │   ├── parser.h
 │   ├── interpreter.h
 │   ├── ast.h
-│   └── nlohmann/         # JSON库
+│   └── debug.h
+├── lib/                  # 第三方头文件依赖
+│   ├── CLI11/           # 命令行解析库、版本说明及许可证
+│   │   └── CLI11.hpp
+│   └── nlohmann/        # JSON 库（许可证包含在头文件中）
 │       └── json.hpp
 ├── examples/             # 示例和测试文件
 │   ├── in/              # 输入示例文件
@@ -136,7 +140,6 @@ LuduScript/
 ├── docs/                # 文档
 │   └── syntax.md        # 语法规范文档
 ├── build/               # 构建文件（生成）
-├── third_party/CLI11/    # 固定版本的命令行解析库及许可证
 ├── CMakeLists.txt       # CMake构建配置
 ├── LICENSE              # 许可证文件
 ├── .gitignore           # Git忽略文件配置
@@ -209,6 +212,31 @@ python3 tests/test_language.py build/bin/luduscript
 4. 添加测试用例
 
 ### 调试
+
+使用 `--debug <阶段>` 查看输入脚本的分析结果，Release 和 Debug 构建均支持：
+
+```bash
+# 词法分析：逐行显示 Token 的行号、类型、文本（包含 END）
+./bin/luduscript --debug lexer examples/in/e1.gen
+
+# 语法分析：以缩进 JSON 展示完整 AST，包含节点类型、行号和子节点
+./bin/luduscript examples/in/e1.gen --debug ast
+
+# parser 是 ast 的别名；all 依次展示 Token 和 AST
+./bin/luduscript examples/in/e1.gen --debug parser
+./bin/luduscript examples/in/e1.gen --debug all
+
+# 保存调试结果，也支持 --debug=ast
+./bin/luduscript examples/in/e1.gen --debug=ast --output ast.txt
+```
+
+调试模式只运行所选分析阶段，不执行脚本，也不读取 `--input` JSON 或标准输入。
+`lexer` 模式不要求语法正确；`ast` / `parser` 模式要求语法正确，但不会校验运行时变量或输入数据。
+结果默认写入标准输出，指定 `--output` 时写入文件；AST 始终缩进显示，无需 `--pretty`。
+Token 文本采用 JSON 字符串转义（字符串 Token 展示解码后的值），换行、制表符等不会破坏输出布局。
+发现非法 Token 时仍输出完整 Token 列表，以 `UNKNOWN` 标记并返回退出码 1；
+语法错误同样返回退出码 1，错误信息写入标准错误。`all` 遇到词法错误后不再生成 AST。
+缺失或不支持的调试阶段会由命令行参数校验报错。
 
 使用调试版本进行开发：
 

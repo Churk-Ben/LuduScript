@@ -306,7 +306,7 @@ class LanguageTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stderr, "")
-                for option in ("script", "--input", "--output", "--pretty"):
+                for option in ("script", "--input", "--output", "--pretty", "--debug"):
                     self.assertIn(option, result.stdout)
         result = subprocess.run([BINARY], text=True, capture_output=True, timeout=10)
         self.assertNotEqual(result.returncode, 0)
@@ -374,6 +374,145 @@ class LanguageTests(unittest.TestCase):
             self.assertEqual(result.returncode, 3)
             self.assertIn("Cannot write", result.stderr)
             self.assertEqual(result.stdout, "")
+
+    def debug_ast(self, source, mode="ast", **kwargs):
+        result = self.invoke(source, args=["--debug", mode], **kwargs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertTrue(result.stdout.startswith("=== AST ===\n"))
+        return json.loads(result.stdout.split("\n", 1)[1])
+
+    def test_debug_lexer_tokens_lines_and_escaping(self):
+        # Deliberately invalid syntax: lexer mode must not invoke the parser.
+        result = self.invoke(
+            '// comment\nnum(x) { 1e2 + 3 }\n"卡牌\\n\\t\\\"" == true && null [ ]',
+            args=["--debug", "lexer"],
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        rows = [line.split("\t", 2) for line in result.stdout.splitlines()[2:]]
+        tokens = [(int(line), kind, json.loads(text)) for line, kind, text in rows]
+        self.assertEqual(tokens, [
+            (2, "KW_NUM", "num"), (2, "LPAREN", "("), (2, "IDENT", "x"),
+            (2, "RPAREN", ")"), (2, "LBRACE", "{"), (2, "NUMBER", "1e2"),
+            (2, "PLUS", "+"), (2, "NUMBER", "3"), (2, "RBRACE", "}"),
+            (3, "STRING", '卡牌\n\t"'), (3, "EQ", "=="), (3, "KW_TRUE", "true"),
+            (3, "AND", "&&"), (3, "KW_NULL", "null"), (3, "LBRACKET", "["),
+            (3, "RBRACKET", "]"), (3, "END", ""),
+        ])
+
+    def test_debug_ast_precedence_and_no_execution(self):
+        source = "\noutput(missing + 2 * -3);"
+        tree = self.debug_ast(source)
+        self.assertEqual(tree["node"], "Program")
+        output = tree["stmts"][0]
+        self.assertEqual((output["node"], output["line"]), ("OutputStmt", 2))
+        expr = output["expr"]
+        self.assertEqual((expr["node"], expr["op"]), ("BinaryExpr", "+"))
+        self.assertEqual(expr["lhs"]["name"], "missing")
+        self.assertEqual(expr["rhs"]["op"], "*")
+        self.assertEqual(expr["rhs"]["lhs"]["value"], 2)
+        self.assertEqual(expr["rhs"]["rhs"]["node"], "UnaryExpr")
+        self.assertEqual(expr["rhs"]["rhs"]["op"], "-")
+        self.assertEqual(expr["rhs"]["rhs"]["rhs"]["value"], 3)
+        self.assertEqual(self.debug_ast(source, mode="parser"), tree)
+
+    def test_debug_ast_statement_and_expression_children(self):
+        tree = self.debug_ast('''class("Card") { name; power; }
+input { num(count); str(title) { "卡牌" } }
+num(total) { num(temp) { 1 } temp + 1 }
+for(i, 1, count, 2) {
+    if(i == 1) { continue { total = total + 1; } }
+    elif(!false) { break { del(total); } }
+    else { output { bool(ok) { true } } }
+    obj("Card", i) { json(data) { {"items": [null, 2.5, input().cards[i]]} } }
+}''')
+        template, inputs, decl, loop = tree["stmts"]
+        self.assertEqual(template["fields"], ["name", "power"])
+        self.assertEqual(inputs["node"], "InputStmt")
+        self.assertIsNone(inputs["fields"][0]["init"])
+        self.assertEqual(inputs["fields"][1]["init"]["value"], "卡牌")
+        self.assertIsNone(decl["init"])
+        self.assertEqual([s["node"] for s in decl["initBlock"]], ["DeclStmt", "ExprStmt"])
+        self.assertEqual(loop["iter"], "i")
+        self.assertEqual([a["node"] for a in loop["args"]], ["LiteralExpr", "IdentExpr", "LiteralExpr"])
+        branch, obj = loop["body"]
+        cont = branch["thenBody"][0]
+        self.assertEqual(cont["node"], "ContinueStmt")
+        self.assertEqual(cont["body"][0]["node"], "AssignStmt")
+        self.assertEqual(cont["body"][0]["name"], "total")
+        brk = branch["elifs"][0]["body"][0]
+        self.assertEqual(brk["node"], "BreakStmt")
+        self.assertEqual(brk["body"][0]["node"], "DelStmt")
+        self.assertEqual(brk["body"][0]["name"], "total")
+        output = branch["elseBody"][0]
+        self.assertIsNone(output["expr"])
+        self.assertIs(output["body"][0]["init"]["value"], True)
+        self.assertEqual(obj["className"], "Card")
+        self.assertEqual(obj["idExpr"]["name"], "i")
+        value = obj["body"][0]["init"]
+        self.assertEqual((value["node"], value["kind"]), ("JsonExpr", "OBJECT"))
+        self.assertEqual(value["fields"][0]["name"], "items")
+        nil, number, index = value["fields"][0]["value"]["elements"]
+        self.assertEqual(nil["kind"], "NIL")
+        self.assertEqual((number["kind"], number["value"]), ("FLOAT", 2.5))
+        self.assertEqual(index["node"], "IndexExpr")
+        self.assertEqual(index["index"]["name"], "i")
+        access = index["target"]
+        self.assertEqual((access["node"], access["member"]), ("AccessExpr", "cards"))
+        self.assertEqual(access["target"]["node"], "CallExpr")
+        self.assertEqual(access["target"]["callee"]["name"], "input")
+        self.assertEqual(access["target"]["args"], [])
+        call = self.debug_ast("foo(1, true);")["stmts"][0]["expr"]
+        self.assertEqual([a["value"] for a in call["args"]], [1, True])
+
+    def test_debug_all_empty_source_and_errors(self):
+        result = self.invoke("", args=["--debug=all"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tokens, tree = result.stdout.split("=== AST ===\n")
+        self.assertIn('1\tEND\t""', tokens)
+        self.assertEqual(json.loads(tree), {"node": "Program", "line": 1, "stmts": []})
+        for source in ("@ num(x) { 1 }", '"unterminated', "1e+", r'"\uZZZZ"'):
+            for mode in ("lexer", "all"):
+                with self.subTest(source=source, mode=mode):
+                    result = self.invoke(source, args=["--debug", mode])
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("UNKNOWN", result.stdout)
+                    self.assertIn("END", result.stdout)
+                    self.assertIn("UNKNOWN", result.stderr)
+                    self.assertNotIn("=== AST ===", result.stdout)
+        self.error("output(;", "Parse error (line 1)", args=["--debug", "ast"])
+        result = self.invoke("output(;", args=["--debug", "all"])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("=== Lexer ===", result.stdout)
+        self.assertIn("Parse error", result.stderr)
+
+    def test_debug_cli_validation_and_output_file(self):
+        for args in (["--debug"], ["--debug="], ["--debug", ""],
+                     ["--debug", "unknown"], ["--debug", "--pretty"],
+                     ["--debug", "ast", "--debug", "lexer"]):
+            with self.subTest(args=args):
+                result = self.invoke('output("must not execute");', args=args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("--debug", result.stderr)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script, output = root / "script.gen", root / "debug.txt"
+            script.write_text("output(input.missing);", encoding="utf-8")
+            for mode in ("lexer", "ast", "parser", "all"):
+                with self.subTest(mode=mode):
+                    result = subprocess.run(
+                        [BINARY, "--debug", mode, str(script), "-o", str(output),
+                         "-i", str(root / "missing.json")],
+                        text=True, capture_output=True, timeout=10,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("===", output.read_text())
+            result = self.invoke("", args=["--debug", "ast", "-o", str(root / "missing" / "out")])
+            self.assertEqual(result.returncode, 3)
+            self.assertIn("Cannot write", result.stderr)
 
 
 if __name__ == "__main__":

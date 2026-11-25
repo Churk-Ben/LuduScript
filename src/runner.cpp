@@ -1,4 +1,5 @@
 #include "runner.h"
+#include "debug.h"
 #include "parser.h"
 #include "interpreter.h"
 #include <iostream>
@@ -17,6 +18,32 @@ int run(const RunOptions &options)
     source << script.rdbuf();
     try
     {
+        if (!options.debug.empty())
+        {
+            std::ofstream file;
+            if (!options.outputFile.empty())
+            {
+                file.open(options.outputFile);
+                if (!file)
+                {
+                    std::cerr << "Cannot write to " << options.outputFile << std::endl;
+                    return 3;
+                }
+            }
+            std::ostream &out = options.outputFile.empty() ? std::cout : file;
+            const bool valid = dumpDebug(source.str(), options.debug, out);
+            out.flush();
+            if (!out)
+            {
+                std::cerr << "Cannot write debug output"
+                          << (options.outputFile.empty() ? "" : ": " + options.outputFile) << std::endl;
+                return 3;
+            }
+            if (!valid)
+                std::cerr << "Error: Lexer found UNKNOWN tokens; see debug output" << std::endl;
+            return valid ? 0 : 1;
+        }
+
         Parser parser(source.str());
         auto program = parser.parseProgram();
 

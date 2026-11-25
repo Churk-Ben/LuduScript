@@ -34,11 +34,16 @@ file(GLOB_RECURSE HEADERS
 # 创建可执行文件
 add_executable(luduscript ${SOURCES} ${HEADERS})
 
-# Pinned, vendored CLI11: configuration and builds work offline.
+# Vendored header-only dependencies: configuration and builds work offline.
 add_library(cli11 INTERFACE)
 add_library(CLI11::CLI11 ALIAS cli11)
-target_include_directories(cli11 SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/CLI11)
-target_link_libraries(luduscript PRIVATE CLI11::CLI11)
+target_include_directories(cli11 SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/lib/CLI11)
+
+add_library(nlohmann_json INTERFACE)
+add_library(nlohmann_json::nlohmann_json ALIAS nlohmann_json)
+target_include_directories(nlohmann_json SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/lib)
+
+target_link_libraries(luduscript PRIVATE CLI11::CLI11 nlohmann_json::nlohmann_json)
 
 # 包含目录
 target_include_directories(luduscript PRIVATE
@@ -64,7 +69,7 @@ install(TARGETS luduscript
     ARCHIVE DESTINATION lib
 )
 
-install(FILES third_party/CLI11/LICENSE
+install(FILES lib/CLI11/LICENSE
     DESTINATION share/licenses/luduscript/CLI11
 )
 
@@ -72,6 +77,12 @@ install(FILES third_party/CLI11/LICENSE
 install(DIRECTORY include/
     DESTINATION include
     FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp"
+)
+
+# Public interpreter headers include nlohmann/json.hpp.
+install(DIRECTORY lib/nlohmann
+    DESTINATION include
+    FILES_MATCHING PATTERN "*.hpp"
 )
 
 # 安装脚本示例

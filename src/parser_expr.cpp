@@ -3,11 +3,13 @@
 
 ExprPtr Parser::parseExpr()
 {
+    RuleScope scope(*this, "Expr");
     return parseLogicalOr();
 }
 
 ExprPtr Parser::parseLogicalOr()
 {
+    RuleScope scope(*this, "LogicalOr");
     auto left = parseLogicalAnd();
 
     while (cur.kind == TokenKind::OR)
@@ -24,6 +26,7 @@ ExprPtr Parser::parseLogicalOr()
 
 ExprPtr Parser::parseLogicalAnd()
 {
+    RuleScope scope(*this, "LogicalAnd");
     auto left = parseEquality();
 
     while (cur.kind == TokenKind::AND)
@@ -40,6 +43,7 @@ ExprPtr Parser::parseLogicalAnd()
 
 ExprPtr Parser::parseEquality()
 {
+    RuleScope scope(*this, "Equality");
     auto left = parseComparison();
 
     while (cur.kind == TokenKind::EQ || cur.kind == TokenKind::NEQ)
@@ -56,6 +60,7 @@ ExprPtr Parser::parseEquality()
 
 ExprPtr Parser::parseComparison()
 {
+    RuleScope scope(*this, "Comparison");
     auto left = parseAddition();
 
     while (cur.kind == TokenKind::LT || cur.kind == TokenKind::GT ||
@@ -73,6 +78,7 @@ ExprPtr Parser::parseComparison()
 
 ExprPtr Parser::parseAddition()
 {
+    RuleScope scope(*this, "E");
     auto left = parseMultiplication();
 
     while (cur.kind == TokenKind::PLUS || cur.kind == TokenKind::MINUS)
@@ -89,6 +95,7 @@ ExprPtr Parser::parseAddition()
 
 ExprPtr Parser::parseMultiplication()
 {
+    RuleScope scope(*this, "T");
     auto left = parseUnary();
 
     while (cur.kind == TokenKind::MUL || cur.kind == TokenKind::DIV || cur.kind == TokenKind::MOD)
@@ -105,6 +112,7 @@ ExprPtr Parser::parseMultiplication()
 
 ExprPtr Parser::parseUnary()
 {
+    RuleScope scope(*this, "F");
     if (cur.kind == TokenKind::NOT || cur.kind == TokenKind::MINUS)
     {
         std::string op = cur.text;
@@ -119,6 +127,7 @@ ExprPtr Parser::parseUnary()
 
 ExprPtr Parser::parsePrimary()
 {
+    RuleScope scope(*this, "Primary");
     int line = cur.line;
 
     if (match(TokenKind::KW_NULL))
@@ -221,6 +230,7 @@ ExprPtr Parser::parsePrimary()
 
 ExprPtr Parser::parseCall(ExprPtr callee)
 {
+    RuleScope scope(*this, "Postfix");
     while (true)
     {
         if (cur.kind == TokenKind::LPAREN)

@@ -70,6 +70,8 @@ struct Token
     Token(TokenKind k = TokenKind::UNKNOWN, std::string t = "", int l = 1, int c = 1);
 };
 
+const char *tokenName(TokenKind kind);
+
 class Lexer
 {
 private:

@@ -34,6 +34,13 @@ file(GLOB_RECURSE HEADERS
 # 创建可执行文件
 add_executable(luduscript ${SOURCES} ${HEADERS})
 
+# Embed the grammar so parser debugging also works outside the source checkout.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/grammar/luduscript.ebnf")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/grammar/luduscript.ebnf" LUDUSCRIPT_GRAMMAR)
+configure_file(cmake/grammar_source.h.in generated/grammar_source.h @ONLY)
+target_include_directories(luduscript PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+
 # Vendored header-only dependencies: configuration and builds work offline.
 add_library(cli11 INTERFACE)
 add_library(CLI11::CLI11 ALIAS cli11)
@@ -96,6 +103,8 @@ install(DIRECTORY examples/
     DESTINATION share/luduscript/examples
 )
 
+install(FILES grammar/luduscript.ebnf DESTINATION share/luduscript/grammar)
+
 # CPack配置
 set(CPACK_PACKAGE_NAME "LuduScript")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
@@ -107,6 +116,10 @@ include(CPack)
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(grammar_test tests/test_grammar.cpp src/grammar.cpp src/lexer.cpp)
+    target_include_directories(grammar_test PRIVATE include "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    target_link_libraries(grammar_test PRIVATE nlohmann_json::nlohmann_json)
+    add_test(NAME grammar COMMAND grammar_test)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME language

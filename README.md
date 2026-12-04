@@ -209,7 +209,8 @@ python3 tests/test_language.py build/bin/luduscript
 1. 在相应的头文件中声明新功能
 2. 在对应的源文件中实现
 3. 更新解释器以支持新语法
-4. 添加测试用例
+4. 同步更新 `grammar/luduscript.ebnf`，为新增解析规则记录 `RuleScope`
+5. 添加测试用例，覆盖普通执行、`--debug parser` 和 `--debug ast`
 
 ### 调试
 
@@ -219,11 +220,13 @@ python3 tests/test_language.py build/bin/luduscript
 # 词法分析：逐行显示 Token 的行号、列号、类型、文本（包含 END）
 ./bin/luduscript --debug lexer examples/in/e1.gen
 
-# 语法分析：以缩进 JSON 展示完整 AST，包含节点类型、行号和子节点
+# AST：以缩进 JSON 展示抽象语法树，包含节点类型、行号和子节点
 ./bin/luduscript examples/in/e1.gen --debug ast
 
-# parser 是 ast 的别名；all 依次展示 Token 和 AST
-./bin/luduscript examples/in/e1.gen --debug parser
+# 语法分析树：展示文法层次、终结符和行列位置
+./bin/luduscript examples/in/parser_demo.gen --debug parser
+
+# all 依次展示 Token、语法分析树和 AST
 ./bin/luduscript examples/in/e1.gen --debug all
 
 # 保存调试结果，也支持 --debug=ast
@@ -238,12 +241,22 @@ Token 文本采用 JSON 字符串转义（字符串 Token 展示解码后的值�
 列号按 UTF-8 字符计数，制表符计为一个字符；转义序列按源代码字符计数，不按解码后的文本计数。
 语法错误也会报告当前 Token 的行、列；AST 节点仍保留原有的 `line` 字段。
 发现非法 Token 时仍输出完整 Token 列表，以 `UNKNOWN` 标记并返回退出码 1；
-语法错误同样返回退出码 1，错误信息写入标准错误。`all` 遇到词法错误后不再生成 AST。
+语法错误同样返回退出码 1，错误信息写入标准错误。`all` 遇到词法错误后不再生成语法分析树和 AST。
 缺失或不支持的调试阶段会由命令行参数校验报错。
 
 词法实验样例可用 `./build/bin/luduscript examples/in/lexer_demo.gen --debug lexer` 运行。
 样例覆盖标识符、整数、小数、字符串、关键字、运算符、界符和注释；末尾故意加入 `@`，
 用于展示非法字符的行列位置及继续扫描，预期退出码为 1。
+
+`--debug parser` 展示现有递归下降解析器记录的语法分析树，`E / T / F` 分别表示
+算术表达式、项、因子；未参与运算的逻辑表达式等单子节点层次会折叠，终结符保留 `[行:列]`。
+例如 `a + b * c` 中，`+` 位于 `E` 下，`*` 位于右侧的 `T` 下。
+该模式不执行脚本，因此可以分析尚未声明的变量；原有 AST JSON 输出请使用 `--debug ast`。
+
+项目维护一份可机器读取的 [EBNF 文法](grammar/luduscript.ebnf)。`parser` 模式会用它校验完整的
+解析记录，再输出树；缺失规则或规则与解析结果不符会报错。文法在构建时嵌入可执行文件，
+修改后重新构建即可，不依赖运行目录。文法记法、解析函数映射与维护方式见
+[文法与语法分析树](docs/syntax.md#文法与语法分析树)。
 
 使用调试版本进行开发：
 

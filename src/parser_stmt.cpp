@@ -1,7 +1,7 @@
 #include "parser.h"
 #include <algorithm>
 
-Parser::Parser(std::string src) : lex(std::move(src))
+Parser::Parser(std::string src, bool record) : lex(std::move(src)), recordSyntax(record)
 {
     cur = lex.nextToken();
 }
@@ -14,6 +14,7 @@ Token Parser::peek()
 Token Parser::consume()
 {
     Token t = cur;
+    recordToken(t);
     cur = lex.nextToken();
     return t;
 }
@@ -47,16 +48,19 @@ void Parser::error(const std::string &msg)
 
 std::unique_ptr<Program> Parser::parseProgram()
 {
+    RuleScope scope(*this, "Program");
     auto prog = std::make_unique<Program>();
     while (cur.kind != TokenKind::END)
     {
         prog->stmts.push_back(parseStmt());
     }
+    recordToken(cur); // END belongs to the complete program.
     return prog;
 }
 
 StmtPtr Parser::parseStmt()
 {
+    RuleScope scope(*this, "Statement");
     if (cur.kind == TokenKind::KW_DEL) return parseDel();
     if (cur.kind == TokenKind::KW_CLASS) return parseClass();
     if (cur.kind == TokenKind::KW_OUTPUT) return parseOutput();
@@ -76,6 +80,7 @@ StmtPtr Parser::parseStmt()
         return parseDecl();
     if (cur.kind == TokenKind::KW_BREAK)
     {
+        RuleScope branch(*this, "Break");
         int line = cur.line;
         consume();
         auto body = parseBlock();
@@ -83,6 +88,7 @@ StmtPtr Parser::parseStmt()
     }
     if (cur.kind == TokenKind::KW_CONTINUE)
     {
+        RuleScope branch(*this, "Continue");
         int line = cur.line;
         consume();
         auto body = parseBlock();
@@ -99,6 +105,7 @@ StmtPtr Parser::parseStmt()
 
         if (tempToken.kind == TokenKind::ASSIGN)
         {
+            RuleScope branch(*this, "Assignment");
             // 这是赋值语句
             int line = cur.line;
             std::string name = cur.text;
@@ -110,6 +117,7 @@ StmtPtr Parser::parseStmt()
         }
     }
 
+    RuleScope expression(*this, "ExpressionStatement");
     // Expression statement
     auto expr = parseExpr();
     match(TokenKind::SEMI); // Optional semicolon
@@ -119,6 +127,7 @@ StmtPtr Parser::parseStmt()
 
 StmtPtr Parser::parseIf()
 {
+    RuleScope scope(*this, "If");
     int line = cur.line;
     expect(TokenKind::KW_IF, "Expected 'if'");
     expect(TokenKind::LPAREN, "Expected '(' after 'if'");
@@ -151,6 +160,7 @@ StmtPtr Parser::parseIf()
 
 StmtPtr Parser::parseFor()
 {
+    RuleScope scope(*this, "For");
     int line = cur.line;
     expect(TokenKind::KW_FOR, "Expected 'for'");
     expect(TokenKind::LPAREN, "Expected '(' after 'for'");
@@ -183,6 +193,7 @@ StmtPtr Parser::parseFor()
 
 StmtPtr Parser::parseObj()
 {
+    RuleScope scope(*this, "Object");
     int line = cur.line;
     expect(TokenKind::KW_OBJ, "Expected 'obj'");
     expect(TokenKind::LPAREN, "Expected '(' after 'obj'");
@@ -204,6 +215,7 @@ StmtPtr Parser::parseObj()
 
 StmtPtr Parser::parseDecl()
 {
+    RuleScope scope(*this, "Declaration");
     int line = cur.line;
     std::string type = cur.text;
     consume(); // consume type keyword
@@ -248,6 +260,7 @@ StmtPtr Parser::parseDecl()
 
 std::vector<StmtPtr> Parser::parseBlock()
 {
+    RuleScope scope(*this, "Block");
     expect(TokenKind::LBRACE, "Expected '{'");
     std::vector<StmtPtr> stmts;
 
@@ -262,6 +275,7 @@ std::vector<StmtPtr> Parser::parseBlock()
 
 StmtPtr Parser::parseDel()
 {
+    RuleScope scope(*this, "Delete");
     int line = consume().line;
     bool parens = match(TokenKind::LPAREN);
     if (cur.kind != TokenKind::IDENT) error("Expected variable name after 'del'");
@@ -273,6 +287,7 @@ StmtPtr Parser::parseDel()
 
 StmtPtr Parser::parseClass()
 {
+    RuleScope scope(*this, "Class");
     int line = consume().line;
     expect(TokenKind::LPAREN, "Expected '(' after 'class'");
     if (cur.kind != TokenKind::STRING) error("Expected class name string");
@@ -296,6 +311,7 @@ StmtPtr Parser::parseClass()
 
 StmtPtr Parser::parseInput()
 {
+    RuleScope scope(*this, "Input");
     auto stmt = std::make_unique<InputStmt>(consume().line);
     stmt->fields = parseBlock();
     std::vector<std::string> names;
@@ -313,6 +329,7 @@ StmtPtr Parser::parseInput()
 
 StmtPtr Parser::parseOutput()
 {
+    RuleScope scope(*this, "Output");
     auto stmt = std::make_unique<OutputStmt>(consume().line);
     if (match(TokenKind::LPAREN))
     {

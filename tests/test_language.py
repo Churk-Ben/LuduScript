@@ -1,6 +1,7 @@
 """CLI integration tests. Run: python3 tests/test_language.py <luduscript binary>."""
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -457,7 +458,60 @@ class LanguageTests(unittest.TestCase):
         self.assertEqual(expr["rhs"]["rhs"]["node"], "UnaryExpr")
         self.assertEqual(expr["rhs"]["rhs"]["op"], "-")
         self.assertEqual(expr["rhs"]["rhs"]["rhs"]["value"], 3)
-        self.assertEqual(self.debug_ast(source, mode="parser"), tree)
+
+    def test_debug_parser_arithmetic_tree(self):
+        result = self.invoke("a + b * c", args=["--debug", "parser"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, '''=== Parser ===
+Program [1:1]
+├── ExpressionStatement [1:1]
+│   └── E [1:1]
+│       ├── T [1:1]
+│       │   └── F [1:1]
+│       │       └── IDENT "a" [1:1]
+│       ├── PLUS "+" [1:3]
+│       └── T [1:5]
+│           ├── F [1:5]
+│           │   └── IDENT "b" [1:5]
+│           ├── MUL "*" [1:7]
+│           └── F [1:9]
+│               └── IDENT "c" [1:9]
+└── END "" [1:10]
+''')
+
+    def test_parser_grammar_examples_and_token_preservation(self):
+        # Every parser-debug invocation validates its full trace against EBNF.
+        sources = [path.read_text(encoding="utf-8")
+                   for path in sorted((ROOT / "examples/in").glob("*.gen"))
+                   if path.name != "lexer_demo.gen"]
+        sources += ["", '(((a + b))) * -c; x = !false || a <= b && a != c;',
+                    'foo(1, true)[0].name; output(input());',
+                    'class("Empty") {} num(x) {} del x; output {}',
+                    'if(a) {} elif(b) {} else {} for(i, 1, 3, 1) {}',
+                    'break {} continue {}',
+                    'output({"x": [null, "中文\\n", -2.5, true]});']
+        for source in sources:
+            with self.subTest(source=source[:80]):
+                result = self.invoke(source, args=["--debug", "parser"])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(result.stdout.startswith("=== Parser ===\nProgram"))
+                self.assertNotIn("=== AST ===", result.stdout)
+                leaves = re.findall(r'([A-Z_]+) (".*") \[(\d+):(\d+)\]$',
+                                    result.stdout, re.MULTILINE)
+                lexer = self.invoke(source, args=["--debug", "lexer"])
+                self.assertEqual(lexer.returncode, 0, lexer.stderr)
+                expected = [line.split("\t", 3) for line in lexer.stdout.splitlines()[2:]]
+                self.assertEqual([(line, col, kind, json.loads(text))
+                                  for kind, text, line, col in leaves],
+                                 [(line, col, kind, json.loads(text))
+                                  for line, col, kind, text in expected])
+        for source in ("a + * b", "output(;", "if(true) {", "@", "num(x) { 1e+ }"):
+            with self.subTest(invalid=source):
+                result = self.invoke(source, args=["--debug", "parser"])
+                ast = self.invoke(source, args=["--debug", "ast"])
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr, ast.stderr)
 
     def test_debug_ast_statement_and_expression_children(self):
         tree = self.debug_ast('''class("Card") { name; power; }
@@ -511,7 +565,9 @@ for(i, 1, count, 2) {
     def test_debug_all_empty_source_and_errors(self):
         result = self.invoke("", args=["--debug=all"])
         self.assertEqual(result.returncode, 0, result.stderr)
-        tokens, tree = result.stdout.split("=== AST ===\n")
+        tokens, remaining = result.stdout.split("=== Parser ===\n")
+        parser, tree = remaining.split("=== AST ===\n")
+        self.assertEqual(parser, 'Program [1:1]\n└── END "" [1:1]\n')
         self.assertIn('1\t1\tEND\t""', tokens)
         self.assertEqual(json.loads(tree), {"node": "Program", "line": 1, "stmts": []})
         for source in ("@ num(x) { 1 }", '"unterminated', "1e+", r'"\uZZZZ"'):
@@ -547,7 +603,7 @@ for(i, 1, count, 2) {
                     result = subprocess.run(
                         [BINARY, "--debug", mode, str(script), "-o", str(output),
                          "-i", str(root / "missing.json")],
-                        text=True, capture_output=True, timeout=10,
+                        text=True, capture_output=True, timeout=10, cwd=root,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout, "")

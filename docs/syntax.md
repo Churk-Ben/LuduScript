@@ -1,5 +1,40 @@
 # LuduScript 语法规范
 
+## 文法与语法分析树
+
+[grammar/luduscript.ebnf](../grammar/luduscript.ebnf) 保存递归下降分析器的规则。
+它在构建时嵌入程序，由 `--debug parser` 和 `--debug all` 校验实际解析记录，
+随后以文本树展示语法层次。`--debug ast` 保持原有的抽象语法树 JSON 格式。
+
+EBNF 使用 `名称 = 产生式 ;` 定义规则，双引号表示终结符文本，`IDENT`、`NUMBER`、
+`STRING`、`END` 表示 Token 类别；`|` 表示选择，圆括号分组，方括号表示可选，
+花括号表示零次或多次重复，`#` 开始行注释。标识符、数字、字符串的内部构词规则由词法分析器处理。
+
+| 文法规则 | 解析函数 | 含义 |
+| --- | --- | --- |
+| `Program` / `Statement` / `Block` | `parseProgram` / `parseStmt` / `parseBlock` | 程序、语句与语句块 |
+| `Expr` / `LogicalOr` / `LogicalAnd` | `parseExpr` / `parseLogicalOr` / `parseLogicalAnd` | 表达式入口与逻辑运算 |
+| `Equality` / `Comparison` | `parseEquality` / `parseComparison` | 相等与大小比较 |
+| `E` | `parseAddition` | 算术表达式：加减 |
+| `T` | `parseMultiplication` | 项：乘除和取模 |
+| `F` | `parseUnary` | 因子：单目运算或基本表达式 |
+| `Primary` / `Postfix` | `parsePrimary` / `parseCall` | 基本表达式、调用、索引与成员访问 |
+
+调试模式在解析函数进入、退出以及消费 Token 时记录树，因此包含源码中的括号、界符和行列位置。
+输出保留 `E/T/F` 层次，折叠仅向下传递的表达式层次及空 `Postfix`，便于观察优先级；
+校验使用折叠前的完整记录。重复与可选部分直接列出实际出现的子节点，不额外展开 `E'` 或空串节点。
+同层二元运算按从左到右顺序列出，解析器构造 AST 时保持左结合。
+
+文法校验检查每个非终结符的子节点序列是否匹配对应产生式，并递归检查子规则。
+这份文法用于约束和展示手写解析器，并非自动生成解析器的入口；普通执行和 `--debug ast`
+不创建分析记录。输入声明、重复字段、`output` 花括号分支选择等附加约束仍由 C++ 处理，
+相关说明保留在文法文件中。
+
+增加语法时，同步修改解析实现和 EBNF：新增解析单元用 `RuleScope` 关联规则名，Token 经
+`consume()` 自动记录；补充正反例，并运行 `ctest --test-dir build --output-on-failure`。
+`parser` 测试会覆盖已有示例、检查树的终结符与词法输出一致；文法测试检查不一致的规则记录会被拒绝。
+修改文法会触发 CMake 重新配置并嵌入新版本，构建后的程序可以脱离源码目录运行。
+
 ## 语法概览
 
 ```text

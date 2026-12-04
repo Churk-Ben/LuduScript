@@ -7,65 +7,6 @@ namespace
 {
 using Json = nlohmann::json;
 
-const char *tokenName(TokenKind kind)
-{
-    switch (kind)
-    {
-#define TOKEN_NAME(name) case TokenKind::name: return #name;
-        TOKEN_NAME(END)
-        TOKEN_NAME(IDENT)
-        TOKEN_NAME(NUMBER)
-        TOKEN_NAME(STRING)
-        TOKEN_NAME(BOOL)
-        TOKEN_NAME(KW_IF)
-        TOKEN_NAME(KW_ELIF)
-        TOKEN_NAME(KW_ELSE)
-        TOKEN_NAME(KW_FOR)
-        TOKEN_NAME(KW_BREAK)
-        TOKEN_NAME(KW_CONTINUE)
-        TOKEN_NAME(KW_OBJ)
-        TOKEN_NAME(KW_NUM)
-        TOKEN_NAME(KW_STR)
-        TOKEN_NAME(KW_BOOL)
-        TOKEN_NAME(KW_TRUE)
-        TOKEN_NAME(KW_FALSE)
-        TOKEN_NAME(KW_DEL)
-        TOKEN_NAME(KW_CLASS)
-        TOKEN_NAME(KW_INPUT)
-        TOKEN_NAME(KW_OUTPUT)
-        TOKEN_NAME(KW_JSON)
-        TOKEN_NAME(KW_NULL)
-        TOKEN_NAME(LPAREN)
-        TOKEN_NAME(RPAREN)
-        TOKEN_NAME(LBRACE)
-        TOKEN_NAME(RBRACE)
-        TOKEN_NAME(COMMA)
-        TOKEN_NAME(SEMI)
-        TOKEN_NAME(DOT)
-        TOKEN_NAME(COLON)
-        TOKEN_NAME(LBRACKET)
-        TOKEN_NAME(RBRACKET)
-        TOKEN_NAME(PLUS)
-        TOKEN_NAME(MINUS)
-        TOKEN_NAME(MUL)
-        TOKEN_NAME(DIV)
-        TOKEN_NAME(MOD)
-        TOKEN_NAME(EQ)
-        TOKEN_NAME(ASSIGN)
-        TOKEN_NAME(NEQ)
-        TOKEN_NAME(LT)
-        TOKEN_NAME(GT)
-        TOKEN_NAME(LE)
-        TOKEN_NAME(GE)
-        TOKEN_NAME(AND)
-        TOKEN_NAME(OR)
-        TOKEN_NAME(NOT)
-        TOKEN_NAME(UNKNOWN)
-#undef TOKEN_NAME
-    }
-    throw std::logic_error("Unhandled token kind in debug output");
-}
-
 Json dumpNode(const Node *node);
 
 template <typename T>
@@ -235,6 +176,43 @@ Json dumpNode(const Node *node)
         throw std::logic_error("Unhandled AST node in debug output");
     return result;
 }
+
+void visibleSyntax(const SyntaxNode &node, std::vector<const SyntaxNode *> &result)
+{
+    if (node.rule == "Postfix" && node.children.empty()) return;
+    // Omit pass-through precedence levels, while retaining the teaching E/T/F
+    // hierarchy. Validation always uses the complete, unabridged trace.
+    if (node.rule == "Statement" || node.rule == "Expr" || node.rule == "LogicalOr" ||
+        node.rule == "LogicalAnd" || node.rule == "Equality" || node.rule == "Comparison" ||
+        node.rule == "Primary" || node.rule == "Postfix")
+    {
+        std::vector<const SyntaxNode *> children;
+        for (const auto &child : node.children) visibleSyntax(*child, children);
+        if (children.size() == 1)
+        {
+            result.push_back(children.front());
+            return;
+        }
+    }
+    result.push_back(&node);
+}
+
+void dumpSyntax(const SyntaxNode &node, std::ostream &out,
+                const std::string &prefix = "", bool last = true, bool root = true)
+{
+    if (!root) out << prefix << (last ? "└── " : "├── ");
+    if (node.token)
+        out << tokenName(node.token->kind) << ' ' << Json(node.token->text).dump();
+    else
+        out << node.rule;
+    out << " [" << node.line << ':' << node.column << "]\n";
+
+    std::vector<const SyntaxNode *> children;
+    for (const auto &child : node.children) visibleSyntax(*child, children);
+    const std::string nextPrefix = root ? "" : prefix + (last ? "    " : "│   ");
+    for (size_t i = 0; i < children.size(); ++i)
+        dumpSyntax(*children[i], out, nextPrefix, i + 1 == children.size(), false);
+}
 } // namespace
 
 bool dumpDebug(const std::string &source, const std::string &mode, std::ostream &out)
@@ -261,9 +239,17 @@ bool dumpDebug(const std::string &source, const std::string &mode, std::ostream 
     }
     if (mode == "ast" || mode == "parser" || mode == "all")
     {
-        Parser parser(source);
+        const bool showParser = mode == "parser" || mode == "all";
+        Parser parser(source, showParser);
         const auto program = parser.parseProgram();
-        out << "=== AST ===\n" << dumpNode(program.get()).dump(2) << '\n';
+        if (showParser)
+        {
+            validateSyntaxTree(*parser.syntaxTree());
+            out << "=== Parser ===\n";
+            dumpSyntax(*parser.syntaxTree(), out);
+        }
+        if (mode == "ast" || mode == "all")
+            out << "=== AST ===\n" << dumpNode(program.get()).dump(2) << '\n';
     }
     return true;
 }

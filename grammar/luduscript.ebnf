@@ -1,0 +1,34 @@
+# LuduScript recursive-descent grammar. One production per line.
+# Quoted text is a token spelling; IDENT/NUMBER/STRING/END are token kinds.
+# { ... } repeats, [ ... ] is optional, ( ... ) groups, | selects an alternative.
+# E/T/F correspond to expression/term/factor in the arithmetic grammar.
+# Input blocks additionally require unique declarations. Output's bare Expr
+# branch is selected only for '{' followed by STRING or '}', as in the parser.
+# Duplicate JSON keys/class fields and other contextual checks remain in C++.
+
+Program = { Statement } END ;
+Statement = Declaration | Assignment | ExpressionStatement | If | For | Object | Break | Continue | Delete | Class | Input | Output ;
+Block = "{" { Statement } "}" ;
+Declaration = ( "num" | "str" | "bool" | "json" ) "(" IDENT ")" [ Block ] [ ";" ] ;
+Assignment = IDENT "=" Expr [ ";" ] ;
+ExpressionStatement = Expr [ ";" ] ;
+If = "if" "(" Expr ")" Block { "elif" "(" Expr ")" Block } [ "else" Block ] ;
+For = "for" "(" IDENT "," Expr [ "," Expr [ "," Expr ] ] ")" Block ;
+Object = "obj" "(" STRING "," Expr ")" Block ;
+Break = "break" Block ;
+Continue = "continue" Block ;
+Delete = "del" ( "(" IDENT ")" | IDENT ) [ ";" ] ;
+Class = "class" "(" STRING ")" "{" { ( IDENT | STRING ) [ "," | ";" ] } "}" [ ";" ] ;
+Input = "input" Block [ ";" ] ;
+Output = "output" ( "(" Expr ")" | Expr | Block ) [ ";" ] ;
+
+Expr = LogicalOr ;
+LogicalOr = LogicalAnd { "||" LogicalAnd } ;
+LogicalAnd = Equality { "&&" Equality } ;
+Equality = Comparison { ( "==" | "!=" ) Comparison } ;
+Comparison = E { ( "<" | ">" | "<=" | ">=" ) E } ;
+E = T { ( "+" | "-" ) T } ;
+T = F { ( "*" | "/" | "%" ) F } ;
+F = ( "!" | "-" ) F | Primary ;
+Primary = ( NUMBER | STRING | "true" | "false" | "null" | IDENT | "input" | "(" Expr ")" | "{" [ STRING ":" Expr { "," STRING ":" Expr } ] "}" | "[" [ Expr { "," Expr } ] "]" ) Postfix ;
+Postfix = { "(" [ Expr { "," Expr } ] ")" | "[" Expr "]" | "." IDENT } ;

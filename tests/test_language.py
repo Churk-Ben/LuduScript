@@ -382,7 +382,7 @@ class LanguageTests(unittest.TestCase):
         self.assertTrue(result.stdout.startswith("=== AST ===\n"))
         return json.loads(result.stdout.split("\n", 1)[1])
 
-    def test_debug_lexer_tokens_lines_and_escaping(self):
+    def test_debug_lexer_tokens_positions_and_escaping(self):
         # Deliberately invalid syntax: lexer mode must not invoke the parser.
         result = self.invoke(
             '// comment\nnum(x) { 1e2 + 3 }\n"卡牌\\n\\t\\\"" == true && null [ ]',
@@ -390,8 +390,9 @@ class LanguageTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
-        rows = [line.split("\t", 2) for line in result.stdout.splitlines()[2:]]
-        tokens = [(int(line), kind, json.loads(text)) for line, kind, text in rows]
+        self.assertEqual(result.stdout.splitlines()[1], "line\tcolumn\tkind\ttext")
+        rows = [line.split("\t", 3) for line in result.stdout.splitlines()[2:]]
+        tokens = [(int(line), kind, json.loads(text)) for line, column, kind, text in rows]
         self.assertEqual(tokens, [
             (2, "KW_NUM", "num"), (2, "LPAREN", "("), (2, "IDENT", "x"),
             (2, "RPAREN", ")"), (2, "LBRACE", "{"), (2, "NUMBER", "1e2"),
@@ -400,6 +401,47 @@ class LanguageTests(unittest.TestCase):
             (3, "AND", "&&"), (3, "KW_NULL", "null"), (3, "LBRACKET", "["),
             (3, "RBRACKET", "]"), (3, "END", ""),
         ])
+        self.assertEqual([int(row[1]) for row in rows], [
+            1, 4, 5, 6, 8, 10, 14, 16, 18,
+            1, 12, 15, 20, 23, 28, 30, 31,
+        ])
+
+    def test_lexer_position_edges_and_parser_diagnostics(self):
+        cases = [
+            ("\tfoo\r\n // comment\r\n  12.bar <= -3", [
+                (1, 2, "IDENT", "foo"), (3, 3, "NUMBER", "12"),
+                (3, 5, "DOT", "."), (3, 6, "IDENT", "bar"),
+                (3, 10, "LE", "<="), (3, 13, "MINUS", "-"),
+                (3, 14, "NUMBER", "3"), (3, 15, "END", ""),
+            ]),
+            ('"中文😀" @\n', [
+                (1, 1, "STRING", "中文😀"), (1, 7, "UNKNOWN", "@"),
+                (2, 1, "END", ""),
+            ]),
+            ('  "bad\nstring" x', [
+                (1, 3, "UNKNOWN", '"bad\nstring"'),
+                (2, 9, "IDENT", "x"), (2, 10, "END", ""),
+            ]),
+            ('\n  "unterminated', [
+                (2, 3, "UNKNOWN", '"unterminated'), (2, 16, "END", ""),
+            ]),
+            ("  1e+ @", [
+                (1, 3, "UNKNOWN", "1e+"), (1, 7, "UNKNOWN", "@"),
+                (1, 8, "END", ""),
+            ]),
+        ]
+        for source, expected in cases:
+            with self.subTest(source=source):
+                result = self.invoke(source, args=["--debug", "lexer"])
+                self.assertEqual(result.returncode, int(any(t[2] == "UNKNOWN" for t in expected)))
+                rows = [row.split("\t", 3) for row in result.stdout.splitlines()[2:]]
+                actual = [(int(line), int(column), kind, json.loads(text))
+                          for line, column, kind, text in rows]
+                self.assertEqual(actual, expected)
+        # Both normal parsing and debug parsing report the offending token position.
+        for args in ([], ["--debug", "ast"]):
+            self.error("num(a) { 1 }\n  a = 2 + * 3", "line 2, column 11", args=args)
+            self.error("output(\n  1", "line 2, column 4", args=args)
 
     def test_debug_ast_precedence_and_no_execution(self):
         source = "\noutput(missing + 2 * -3);"
@@ -470,7 +512,7 @@ for(i, 1, count, 2) {
         result = self.invoke("", args=["--debug=all"])
         self.assertEqual(result.returncode, 0, result.stderr)
         tokens, tree = result.stdout.split("=== AST ===\n")
-        self.assertIn('1\tEND\t""', tokens)
+        self.assertIn('1\t1\tEND\t""', tokens)
         self.assertEqual(json.loads(tree), {"node": "Program", "line": 1, "stmts": []})
         for source in ("@ num(x) { 1 }", '"unterminated', "1e+", r'"\uZZZZ"'):
             for mode in ("lexer", "all"):
@@ -481,7 +523,7 @@ for(i, 1, count, 2) {
                     self.assertIn("END", result.stdout)
                     self.assertIn("UNKNOWN", result.stderr)
                     self.assertNotIn("=== AST ===", result.stdout)
-        self.error("output(;", "Parse error (line 1)", args=["--debug", "ast"])
+        self.error("output(;", "Parse error (line 1, column 8)", args=["--debug", "ast"])
         result = self.invoke("output(;", args=["--debug", "all"])
         self.assertEqual(result.returncode, 1)
         self.assertIn("=== Lexer ===", result.stdout)

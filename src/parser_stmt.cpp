@@ -41,7 +41,7 @@ void Parser::expect(TokenKind k, const std::string &msg)
 void Parser::error(const std::string &msg)
 {
     std::ostringstream oss;
-    oss << "Parse error (line " << cur.line << "): " << msg << " but got '" << cur.text << "'";
+    oss << "Parse error (line " << cur.line << ", column " << cur.column << "): " << msg << " but got '" << cur.text << "'";
     throw std::runtime_error(oss.str());
 }
 

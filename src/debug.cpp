@@ -244,7 +244,7 @@ bool dumpDebug(const std::string &source, const std::string &mode, std::ostream 
 
     if (mode == "lexer" || mode == "all")
     {
-        out << "=== Lexer ===\nline\tkind\ttext\n";
+        out << "=== Lexer ===\nline\tcolumn\tkind\ttext\n";
         Lexer lexer(source);
         bool valid = true;
         while (true)
@@ -252,7 +252,7 @@ bool dumpDebug(const std::string &source, const std::string &mode, std::ostream 
             const auto token = lexer.nextToken();
             // JSON quoting keeps control characters on one line. Replace invalid
             // UTF-8 bytes so even malformed source can still be inspected.
-            out << token.line << '\t' << tokenName(token.kind) << '\t'
+            out << token.line << '\t' << token.column << '\t' << tokenName(token.kind) << '\t'
                 << Json(token.text).dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
             if (token.kind == TokenKind::UNKNOWN) valid = false;
             if (token.kind == TokenKind::END) break;

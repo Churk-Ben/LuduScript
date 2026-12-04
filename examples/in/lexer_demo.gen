@@ -1,0 +1,15 @@
+// 词法分析实验：标识符、整数、关键字、运算符、界符与注释
+num(count) { 12 }
+num(_offset2) { -3 }
+num(rate) { 1.25e2 }
+str(title) { "卡牌\n示例" }
+bool(enabled) { true }
+
+// 空白和注释被跳过，Token 保留源代码中的起始行、列
+if(count >= 10 && enabled != false) {
+    count = count + 2 * (5 - 1) / 2 % 7;
+    output({"title": title, "items": [count, null]});
+}
+
+// 故意保留非法字符，观察 UNKNOWN 的位置和后续扫描结果
+@ count

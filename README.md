@@ -216,7 +216,7 @@ python3 tests/test_language.py build/bin/luduscript
 使用 `--debug <阶段>` 查看输入脚本的分析结果，Release 和 Debug 构建均支持：
 
 ```bash
-# 词法分析：逐行显示 Token 的行号、类型、文本（包含 END）
+# 词法分析：逐行显示 Token 的行号、列号、类型、文本（包含 END）
 ./bin/luduscript --debug lexer examples/in/e1.gen
 
 # 语法分析：以缩进 JSON 展示完整 AST，包含节点类型、行号和子节点
@@ -234,9 +234,16 @@ python3 tests/test_language.py build/bin/luduscript
 `lexer` 模式不要求语法正确；`ast` / `parser` 模式要求语法正确，但不会校验运行时变量或输入数据。
 结果默认写入标准输出，指定 `--output` 时写入文件；AST 始终缩进显示，无需 `--pretty`。
 Token 文本采用 JSON 字符串转义（字符串 Token 展示解码后的值），换行、制表符等不会破坏输出布局。
+词法输出列为 `line / column / kind / text`，行列从 1 开始，指向 Token 在源代码中的起始位置。
+列号按 UTF-8 字符计数，制表符计为一个字符；转义序列按源代码字符计数，不按解码后的文本计数。
+语法错误也会报告当前 Token 的行、列；AST 节点仍保留原有的 `line` 字段。
 发现非法 Token 时仍输出完整 Token 列表，以 `UNKNOWN` 标记并返回退出码 1；
 语法错误同样返回退出码 1，错误信息写入标准错误。`all` 遇到词法错误后不再生成 AST。
 缺失或不支持的调试阶段会由命令行参数校验报错。
+
+词法实验样例可用 `./build/bin/luduscript examples/in/lexer_demo.gen --debug lexer` 运行。
+样例覆盖标识符、整数、小数、字符串、关键字、运算符、界符和注释；末尾故意加入 `@`，
+用于展示非法字符的行列位置及继续扫描，预期退出码为 1。
 
 使用调试版本进行开发：
 

@@ -2,7 +2,8 @@
 #include <cctype>
 #include "nlohmann/json.hpp"
 
-Token::Token(TokenKind k, std::string t, int l) : kind(k), text(std::move(t)), line(l) {}
+Token::Token(TokenKind k, std::string t, int l, int c)
+    : kind(k), text(std::move(t)), line(l), column(c) {}
 
 Lexer::Lexer(std::string s) : src(std::move(s)) {}
 
@@ -15,9 +16,19 @@ char Lexer::peek() const
 
 char Lexer::get()
 {
-    if (i < src.size())
-        return src[i++];
-    return '\0';
+    if (i >= src.size()) return '\0';
+    const char c = src[i++];
+    if (c == '\n')
+    {
+        ++line;
+        column = 1;
+    }
+    else if ((static_cast<unsigned char>(c) & 0xc0) != 0x80)
+    {
+        // UTF-8 continuation bytes do not start another source character.
+        ++column;
+    }
+    return c;
 }
 
 void Lexer::skipWhitespace()
@@ -32,7 +43,6 @@ void Lexer::skipWhitespace()
         else if (c == '\n')
         {
             get();
-            line++;
         }
         else if (c == '/' && i + 1 < src.size() && src[i + 1] == '/')
         {
@@ -50,75 +60,80 @@ void Lexer::skipWhitespace()
 Token Lexer::nextToken()
 {
     skipWhitespace();
+    const int startLine = line;
+    const int startColumn = column;
+    const auto token = [startLine, startColumn](TokenKind kind, std::string text) {
+        return Token(kind, std::move(text), startLine, startColumn);
+    };
     char c = peek();
     // 结束Token
     if (c == '\0')
-        return Token(TokenKind::END, "", line);
+        return token(TokenKind::END, "");
 
-    if (c == ':') { get(); return Token(TokenKind::COLON, ":", line); }
-    if (c == '[') { get(); return Token(TokenKind::LBRACKET, "[", line); }
-    if (c == ']') { get(); return Token(TokenKind::RBRACKET, "]", line); }
+    if (c == ':') { get(); return token(TokenKind::COLON, ":"); }
+    if (c == '[') { get(); return token(TokenKind::LBRACKET, "["); }
+    if (c == ']') { get(); return token(TokenKind::RBRACKET, "]"); }
 
     // 单字符Token
     if (c == '(')
     {
         get();
-        return Token(TokenKind::LPAREN, "(", line);
+        return token(TokenKind::LPAREN, "(");
     }
     if (c == ')')
     {
         get();
-        return Token(TokenKind::RPAREN, ")", line);
+        return token(TokenKind::RPAREN, ")");
     }
     if (c == '{')
     {
         get();
-        return Token(TokenKind::LBRACE, "{", line);
+        return token(TokenKind::LBRACE, "{");
     }
     if (c == '}')
     {
         get();
-        return Token(TokenKind::RBRACE, "}", line);
+        return token(TokenKind::RBRACE, "}");
     }
     if (c == ',')
     {
         get();
-        return Token(TokenKind::COMMA, ",", line);
+        return token(TokenKind::COMMA, ",");
     }
     if (c == ';')
     {
         get();
-        return Token(TokenKind::SEMI, ";", line);
+        return token(TokenKind::SEMI, ";");
     }
     if (c == '.')
     {
         get();
-        return Token(TokenKind::DOT, ".", line);
+        return token(TokenKind::DOT, ".");
     }
     if (c == '+')
     {
         get();
-        return Token(TokenKind::PLUS, "+", line);
+        return token(TokenKind::PLUS, "+");
     }
     if (c == '-')
     {
         get();
-        return Token(TokenKind::MINUS, "-", line);
+        return token(TokenKind::MINUS, "-");
     }
     if (c == '*')
     {
         get();
-        return Token(TokenKind::MUL, "*", line);
+        return token(TokenKind::MUL, "*");
     }
     if (c == '/')
     {
         get();
-        return Token(TokenKind::DIV, "/", line);
+        return token(TokenKind::DIV, "/");
     }
     if (c == '%')
     {
         get();
-        return Token(TokenKind::MOD, "%", line);
+        return token(TokenKind::MOD, "%");
     }
 
     // 双字符Token
@@ -128,9 +143,9 @@ Token Lexer::nextToken()
         if (peek() == '=')
         {
             get();
-            return Token(TokenKind::EQ, "==", line);
+            return token(TokenKind::EQ, "==");
         }
-        return Token(TokenKind::ASSIGN, "=", line); // TODO 这里有赋值符号的token
+        return token(TokenKind::ASSIGN, "="); // TODO 这里有赋值符号的token
     }
     if (c == '!')
     {
@@ -138,9 +153,9 @@ Token Lexer::nextToken()
         if (peek() == '=')
         {
             get();
-            return Token(TokenKind::NEQ, "!=", line);
+            return token(TokenKind::NEQ, "!=");
         }
-        return Token(TokenKind::NOT, "!", line);
+        return token(TokenKind::NOT, "!");
     }
     if (c == '<')
     {
@@ -148,9 +163,9 @@ Token Lexer::nextToken()
         if (peek() == '=')
         {
             get();
-            return Token(TokenKind::LE, "<=", line);
+            return token(TokenKind::LE, "<=");
         }
-        return Token(TokenKind::LT, "<", line);
+        return token(TokenKind::LT, "<");
     }
     if (c == '>')
     {
@@ -158,139 +173,125 @@ Token Lexer::nextToken()
         if (peek() == '=')
         {
             get();
-            return Token(TokenKind::GE, ">=", line);
+            return token(TokenKind::GE, ">=");
         }
-        return Token(TokenKind::GT, ">", line);
+        return token(TokenKind::GT, ">");
     }
     if (c == '&' && i + 1 < src.size() && src[i + 1] == '&')
     {
         get();
         get();
-        return Token(TokenKind::AND, "&&", line);
+        return token(TokenKind::AND, "&&");
     }
     if (c == '|' && i + 1 < src.size() && src[i + 1] == '|')
     {
         get();
         get();
-        return Token(TokenKind::OR, "||", line);
+        return token(TokenKind::OR, "||");
     }
 
     // 标识符或保留字
-    if (std::isalpha(c) || c == '_')
+    if (std::isalpha(static_cast<unsigned char>(c)) || c == '_')
     {
         std::string s;
-        while (std::isalnum(peek()) || peek() == '_')
+        while (std::isalnum(static_cast<unsigned char>(peek())) || peek() == '_')
             s.push_back(get());
 
         // 检查保留字
         if (s == "if")
-            return Token(TokenKind::KW_IF, s, line);
+            return token(TokenKind::KW_IF, s);
         if (s == "elif")
-            return Token(TokenKind::KW_ELIF, s, line);
+            return token(TokenKind::KW_ELIF, s);
         if (s == "else")
-            return Token(TokenKind::KW_ELSE, s, line);
+            return token(TokenKind::KW_ELSE, s);
         if (s == "for")
-            return Token(TokenKind::KW_FOR, s, line);
+            return token(TokenKind::KW_FOR, s);
         if (s == "obj")
-            return Token(TokenKind::KW_OBJ, s, line);
+            return token(TokenKind::KW_OBJ, s);
         if (s == "num")
-            return Token(TokenKind::KW_NUM, s, line);
+            return token(TokenKind::KW_NUM, s);
         if (s == "str")
-            return Token(TokenKind::KW_STR, s, line);
+            return token(TokenKind::KW_STR, s);
         if (s == "bool")
-            return Token(TokenKind::KW_BOOL, s, line);
+            return token(TokenKind::KW_BOOL, s);
         if (s == "break")
-            return Token(TokenKind::KW_BREAK, s, line);
+            return token(TokenKind::KW_BREAK, s);
         if (s == "continue")
-            return Token(TokenKind::KW_CONTINUE, s, line);
+            return token(TokenKind::KW_CONTINUE, s);
         if (s == "true")
-            return Token(TokenKind::KW_TRUE, s, line);
+            return token(TokenKind::KW_TRUE, s);
         if (s == "false")
-            return Token(TokenKind::KW_FALSE, s, line);
+            return token(TokenKind::KW_FALSE, s);
 
         if (s == "del")
-            return Token(TokenKind::KW_DEL, s, line);
+            return token(TokenKind::KW_DEL, s);
         if (s == "class")
-            return Token(TokenKind::KW_CLASS, s, line);
+            return token(TokenKind::KW_CLASS, s);
         if (s == "input")
-            return Token(TokenKind::KW_INPUT, s, line);
+            return token(TokenKind::KW_INPUT, s);
         if (s == "output")
-            return Token(TokenKind::KW_OUTPUT, s, line);
+            return token(TokenKind::KW_OUTPUT, s);
         if (s == "json")
-            return Token(TokenKind::KW_JSON, s, line);
+            return token(TokenKind::KW_JSON, s);
         if (s == "null")
-            return Token(TokenKind::KW_NULL, s, line);
+            return token(TokenKind::KW_NULL, s);
 
-        return Token(TokenKind::IDENT, s, line);
+        return token(TokenKind::IDENT, s);
     }
 
     // Numbers
-    if (std::isdigit(c))
+    if (std::isdigit(static_cast<unsigned char>(c)))
     {
         std::string s;
-        while (std::isdigit(peek()))
+        while (std::isdigit(static_cast<unsigned char>(peek())))
             s.push_back(get());
 
-        // 检查是否有小数点
-        if (peek() == '.')
+        // Only consume a decimal point when it is followed by a digit.
+        if (peek() == '.' && i + 1 < src.size() &&
+            std::isdigit(static_cast<unsigned char>(src[i + 1])))
         {
-            // 先预览小数点后是否有数字
-            size_t saved_pos = i;
-            get(); // 消费小数点
-
-            if (std::isdigit(peek()))
-            {
-                // 有效的小数, 添加小数点和小数部分
-                s.push_back('.');
-                while (std::isdigit(peek()))
-                    s.push_back(get());
-            }
-            else
-            {
-                // 小数点后没有数字, 回退
-                i = saved_pos;
-            }
+            s.push_back(get());
+            while (std::isdigit(static_cast<unsigned char>(peek())))
+                s.push_back(get());
         }
 
         if (peek() == 'e' || peek() == 'E')
         {
             s.push_back(get());
             if (peek() == '+' || peek() == '-') s.push_back(get());
-            if (!std::isdigit(peek())) return Token(TokenKind::UNKNOWN, s, line);
-            while (std::isdigit(peek())) s.push_back(get());
+            if (!std::isdigit(static_cast<unsigned char>(peek()))) return token(TokenKind::UNKNOWN, s);
+            while (std::isdigit(static_cast<unsigned char>(peek()))) s.push_back(get());
         }
-        return Token(TokenKind::NUMBER, s, line);
+        return token(TokenKind::NUMBER, s);
     }
 
     // Decode strings with the same escaping and Unicode rules as external JSON.
     if (c == '"')
     {
-        int startLine = line;
         std::string raw(1, get());
         bool escaped = false;
         while (peek() != '\0')
         {
             char ch = get();
             raw.push_back(ch);
-            if (ch == '\n') ++line;
             if (ch == '"' && !escaped)
             {
                 try
                 {
-                    return Token(TokenKind::STRING, nlohmann::json::parse(raw).get<std::string>(), startLine);
+                    return token(TokenKind::STRING, nlohmann::json::parse(raw).get<std::string>());
                 }
                 catch (const nlohmann::json::exception &)
                 {
-                    return Token(TokenKind::UNKNOWN, raw, startLine);
+                    return token(TokenKind::UNKNOWN, raw);
                 }
             }
             if (ch == '\\' && !escaped) escaped = true;
             else escaped = false;
         }
-        return Token(TokenKind::UNKNOWN, raw, startLine);
+        return token(TokenKind::UNKNOWN, raw);
     }
 
     // 未知Token
     get();
-    return Token(TokenKind::UNKNOWN, std::string(1, c), line);
+    return token(TokenKind::UNKNOWN, std::string(1, c));
 }

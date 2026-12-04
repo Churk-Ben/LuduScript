@@ -65,8 +65,9 @@ struct Token
     TokenKind kind;
     std::string text;
     int line;
+    int column; // 1-based source character position; tabs count as one character.
 
-    Token(TokenKind k = TokenKind::UNKNOWN, std::string t = "", int l = 1);
+    Token(TokenKind k = TokenKind::UNKNOWN, std::string t = "", int l = 1, int c = 1);
 };
 
 class Lexer
@@ -75,6 +76,7 @@ private:
     std::string src;
     size_t i = 0;
     int line = 1;
+    int column = 1;
 
     char peek() const;
     char get();
